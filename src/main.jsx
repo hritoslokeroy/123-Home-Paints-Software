@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, Box, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Copy, Crosshair, Folder, FolderOpen, Hand, Image, Layers3, Maximize, Minus,
-  MousePointer2, Move, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
+  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
@@ -11,6 +11,7 @@ import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finis
 import { createThumbnails, Viewport } from './Viewport';
 import { maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
 import { deleteRender, loadRenders, storeRender } from './render-storage';
+import { normalizeRotation } from './viewport-math';
 import './style.css';
 
 const storageKey = '123-home-visualizer:projects:v1';
@@ -93,7 +94,7 @@ function Catalog({ onAdd, thumbnails }) {
   </aside>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, duplicate, remove, thumbnails, mode, setMode }) {
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, duplicate, remove, thumbnails, mode, setMode }) {
   const room = project.room;
   const area = (room.width * room.depth / 1e6).toFixed(1);
   return <aside className="inspector panel">
@@ -118,7 +119,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
           <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
         </section>
         <section className="inspect-section">
-          <h3>Placement</h3>
+          <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
           <div className="dimension-grid placement">
             <NumberField label="X position" value={item.x} min={-room.width / 2} max={room.width / 2} onChange={value => updateItem(item.id, { x: value })} />
             <NumberField label="Z position" value={item.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => updateItem(item.id, { z: value })} />
@@ -326,7 +327,15 @@ function App() {
 
   function select(id) {
     setSelected(id);
-    if (id) setInspectorMode('Object');
+    if (id) {
+      setInspectorMode('Object');
+      viewport.current?.focus();
+    }
+  }
+
+  function chooseTool(nextTool) {
+    setTool(nextTool);
+    viewport.current?.focus();
   }
 
   function add(type) {
@@ -345,6 +354,11 @@ function App() {
     const original = current.items.find(entry => entry.id === id);
     if (!original || Object.entries(changes).every(([key, value]) => original[key] === value)) return;
     updateProject({ ...current, items: current.items.map(entry => entry.id === id ? { ...entry, ...changes } : entry) });
+  }
+
+  function rotateSelection() {
+    const model = projectRef.current.items.find(entry => entry.id === selected);
+    if (model) updateItem(model.id, { rotation: normalizeRotation(model.rotation + 45) });
   }
 
   function updateRoom(changes) {
@@ -397,17 +411,23 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || dialog) return;
+      if (event.target.closest?.('input, select, textarea, [contenteditable="true"]') || dialog) return;
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === 's') { event.preventDefault(); save(); return; }
       if ((event.metaKey || event.ctrlKey) && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if ((event.metaKey || event.ctrlKey) && key === 'y') { event.preventDefault(); redo(); return; }
       if (section !== 'Design' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.code === 'Space' && item) {
+        if (event.target.closest?.('button:focus-visible, a:focus-visible')) return;
+        event.preventDefault();
+        if (!event.repeat) rotateSelection();
+        return;
+      }
       if (key === 'delete' || key === 'backspace') { event.preventDefault(); remove(); }
-      if (key === 'v') setTool('select');
-      if (key === 'm') setTool('move');
-      if (key === 'h') setTool('pan');
-      if (key === 'r') setTool('orbit');
+      if (key === 'v') chooseTool('select');
+      if (key === 'm') chooseTool('move');
+      if (key === 'h') chooseTool('pan');
+      if (key === 'r' && view === '3D') chooseTool('orbit');
       if (key === 'f') viewport.current?.reset();
       if (key === 'escape') select(null);
     }
@@ -438,10 +458,10 @@ function App() {
       <div className={section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
         <Catalog onAdd={add} thumbnails={thumbnails} />
         <section className="viewport">
-          <Viewport ref={viewport} project={project} selected={selected} view={view} tool={tool} snap={snap} onSelect={select} onMove={(id, x, z) => updateItem(id, { x, z })} onZoom={setZoom} />
+          <Viewport ref={viewport} project={project} selected={selected} view={view} tool={tool} snap={snap} onSelect={select} onTransform={updateItem} onZoom={setZoom} />
           <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div><IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} /></div>
           <div className="tool-dock" aria-label="Viewport tools">
-            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['pan', Hand, 'Pan (H)'], ['orbit', RotateCw, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={view === '2D' && value === 'orbit'} onClick={() => setTool(value)} />)}
+            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={view === '2D' && value === 'orbit'} onClick={() => chooseTool(value)} />)}
           </div>
           {view === '3D' && <button className="view-cube" onClick={() => viewport.current?.reset()} title="Reset perspective" aria-label="Reset perspective"><span className="cube-top">TOP</span><span className="cube-left">FRONT</span><span className="cube-right">RIGHT</span></button>}
           <div className="viewport-bottom">
@@ -449,7 +469,7 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} />
+        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} />
       </div>
       {section === 'Renders' && <article className="output">
         <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={17} /> New render</button></div>
@@ -500,7 +520,7 @@ function App() {
       <div className="modal-form"><label>Camera angle<select value={angle} onChange={event => setAngle(event.target.value)}><option>Current view</option><option>Interior</option></select></label><label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}><option>1200 × 750</option><option>1600 × 1000</option><option>2400 × 1500</option></select></label><label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Daylight</option><option>Soft evening</option></select></label><div className="modal-actions"><button className="button secondary" onClick={() => setDialog(null)}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div></div>
     </Modal>}
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
-      <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Pan', 'H'], ['Orbit', 'R'], ['Fit room', 'F'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">You can also right-drag to orbit and scroll to zoom.</p>
+      <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Rotate selected model 45°', 'Space'], ['Pan', 'H'], ['Orbit', 'R'], ['Fit room', 'F'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Right-drag to orbit and scroll to zoom.</p>
     </Modal>}
   </div>;
 }

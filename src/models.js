@@ -269,52 +269,66 @@ export function buildRoom(room, staged) {
   const dark = standard('#48483b');
   const oak = wood('oak');
   const brass = standard('#ae8559', 0.48, 0.35);
+  function addWall(axis, boundary, side, material) {
+    const wallGroup = new T.Group();
+    wallGroup.name = 'room-wall';
+    wallGroup.userData.wall = { axis, boundary, side };
+    group.add(wallGroup);
+    if (axis === 'x') {
+      box(wallGroup, 0.12, h, d + 0.24, boundary + side * 0.06, h / 2, 0, material);
+      box(wallGroup, 0.026, 0.09, d, boundary - side * 0.012, 0.048, 0, trim);
+    } else {
+      box(wallGroup, w, h, 0.12, 0, h / 2, boundary + side * 0.06, material);
+      box(wallGroup, w, 0.09, 0.027, 0, 0.048, boundary - side * 0.012, trim);
+    }
+    return wallGroup;
+  }
   box(group, w + 0.15, 0.14, d + 0.14, 0, -0.075, 0, standard('#97826b'));
   box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room.flooring));
-  box(group, 0.12, h, d + 0.12, left - 0.055, h / 2, 0, wall);
-  box(group, w + 0.12, h, 0.12, -0.055, h / 2, back - 0.056, plaster);
-  box(group, 0.026, 0.09, d, left + 0.012, 0.048, 0, trim);
-  box(group, w, 0.09, 0.027, 0, 0.048, back + 0.012, trim);
+  const leftWall = addWall('x', left, -1, wall);
+  const backWall = addWall('z', back, -1, plaster);
+  addWall('x', -left, 1, wall);
+  addWall('z', -back, 1, plaster);
   if (!staged) return group;
   const decor = new T.Group();
   decor.name = 'staging';
   group.add(decor);
   const tile = ['#cfc5af', '#d5cbb6', '#d8cdb8', '#dbcfba', '#c4baa5', '#d3c8b3'].map(color => standard(color, 0.44));
   const rows = Math.max(0, Math.min(6, Math.floor((h - 0.9) / 0.108)));
-  box(decor, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
+  box(backWall, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
   for (let row = 0; row < rows; row++) {
     const y = 0.952 + row * 0.107;
     const cols = Math.round(w / 0.16);
     for (let i = 0; i < cols; i++) {
       const tileW = (w - 0.03) / cols;
-      box(decor, tileW - 0.003, 0.104, 0.008, (i + 0.5) * tileW - (w - 0.03) / 2, y, back + 0.019, tile[(i * 13 + row * 11 + Math.floor(i / 7)) % tile.length]);
+      box(backWall, tileW - 0.003, 0.104, 0.008, (i + 0.5) * tileW - (w - 0.03) / 2, y, back + 0.019, tile[(i * 13 + row * 11 + Math.floor(i / 7)) % tile.length]);
     }
     const sideTiles = Math.round(d * 0.73 / 0.16);
     for (let i = 0; i < sideTiles; i++) {
       const tileD = d * 0.73 / sideTiles;
-      box(decor, 0.013, 0.104, tileD - 0.004, left + 0.01, y, back + (i + 0.5) * tileD, tile[(row * 17 + i * 13) % tile.length]);
+      box(leftWall, 0.013, 0.104, tileD - 0.004, left + 0.01, y, back + (i + 0.5) * tileD, tile[(row * 17 + i * 13) % tile.length]);
     }
   }
   if (h > 1.8) {
     const windowX = w * 0.235;
     const windowY = Math.min(h - 0.60, 1.83);
     const windowW = Math.min(w * 0.32, 1.7), windowH = Math.min(1.00, h * 0.36);
-    box(decor, windowW + 0.10, windowH + 0.10, 0.045, windowX, windowY, back + 0.033, trim);
+    box(backWall, windowW + 0.10, windowH + 0.10, 0.045, windowX, windowY, back + 0.033, trim);
     const landscape = new T.MeshBasicMaterial({ map: landscapeTexture() });
     const view = new T.Mesh(new T.PlaneGeometry(windowW, windowH), landscape);
     view.position.set(windowX, windowY, back + 0.058);
-    decor.add(view);
+    backWall.add(view);
     for (const s of [-1, 1]) {
-      box(decor, 0.026, windowH + 0.027, 0.035, windowX + s * windowW / 2, windowY, back + 0.071, dark);
-      box(decor, windowW + 0.028, 0.027, 0.035, windowX, windowY + s * windowH / 2, back + 0.071, dark);
+      box(backWall, 0.026, windowH + 0.027, 0.035, windowX + s * windowW / 2, windowY, back + 0.071, dark);
+      box(backWall, windowW + 0.028, 0.027, 0.035, windowX, windowY + s * windowH / 2, back + 0.071, dark);
     }
-    box(decor, 0.028, windowH, 0.04, windowX, windowY, back + 0.071, dark);
-    box(decor, windowW + 0.20, 0.039, 0.13, windowX, windowY - windowH / 2 - 0.03, back + 0.064, trim);
-    plant(decor, windowX + windowW * 0.37, windowY - windowH / 2, back + 0.115, 0.86);
+    box(backWall, 0.028, windowH, 0.04, windowX, windowY, back + 0.071, dark);
+    box(backWall, windowW + 0.20, 0.039, 0.13, windowX, windowY - windowH / 2 - 0.03, back + 0.064, trim);
+    plant(backWall, windowX + windowW * 0.37, windowY - windowH / 2, back + 0.115, 0.86);
     const hoodX = -w * 0.148;
-    box(decor, 0.35, Math.min(h - 1.76, 0.71), 0.22, hoodX, Math.min(h, 2.47) / 2 + 0.88, back + 0.13, standard('#574e3f'));
-    box(decor, 0.79, 0.135, 0.43, hoodX, 1.76, back + 0.215, dark, true);
-    box(decor, 0.62, 0.016, 0.26, hoodX, 1.69, back + 0.24, standard('#827665'));
+    box(backWall, 0.35, Math.min(h - 1.76, 0.71), 0.22, hoodX, Math.min(h, 2.47) / 2 + 0.88, back + 0.13, standard('#574e3f'));
+    box(backWall, 0.79, 0.135, 0.43, hoodX, 1.76, back + 0.215, dark, true);
+    box(backWall, 0.62, 0.016, 0.26, hoodX, 1.69, back + 0.24, standard('#827665'));
     for (const x of [-0.40, 0.81]) {
       const fixture = new T.Group();
       fixture.name = 'pendant';
@@ -327,7 +341,7 @@ export function buildRoom(room, staged) {
   }
   const counterZ = back + 0.33;
   plant(decor, w * 0.402, 0.9, counterZ - 0.10, 1.03);
-  const board = box(decor, 0.27, 0.36, 0.027, w * 0.405 - 0.20, 1.08, back + 0.075, oak, true);
+  const board = box(backWall, 0.27, 0.36, 0.027, w * 0.405 - 0.20, 1.08, back + 0.075, oak, true);
   board.rotation.z = -0.065;
   radial(decor, 0.065, 0.065, 0.19, -w * 0.28, 0.996, counterZ - 0.195, standard('#dbc6a3'));
   for (let i = 0; i < 5; i++) tube(decor, [[-w * 0.28, 1.02, counterZ - 0.195], [-w * 0.28 + (i - 2) * 0.026, 1.24 + (i % 3) * 0.04, counterZ - 0.19]], 0.007, oak);
