@@ -1,0 +1,7 @@
+export const renderPresets = {
+  draft: { label: 'Draft', resolution: '640 × 400', samples: 4, bounces: 2 },
+  balanced: { label: 'Balanced', resolution: '960 × 600', samples: 9, bounces: 3 },
+  final: { label: 'High quality', resolution: '1600 × 1000', samples: 25, bounces: 4 },
+};
+
+export const resolutions = ['640 × 400', '960 × 600', '1200 × 750', '1600 × 1000', '2400 × 1500'];

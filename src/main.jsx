@@ -10,6 +10,9 @@ import '@fontsource-variable/manrope';
 import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
+import { prepareRenderCamera } from './render/camera';
+import { renderDataUrl, renderOnCpu } from './render/job';
+import { renderPresets, resolutions } from './render/settings';
 import { deleteRender, loadRenders, storeRender } from './render-storage';
 import { normalizeRotation } from './viewport-math';
 import './style.css';
@@ -187,12 +190,16 @@ function App() {
   const [thumbnails, setThumbnails] = useState({});
   const [renders, setRenders] = useState([]);
   const [shownRender, setShownRender] = useState(null);
-  const [resolution, setResolution] = useState('1600 × 1000');
+  const [quality, setQuality] = useState('balanced');
+  const [resolution, setResolution] = useState(renderPresets.balanced.resolution);
   const [lighting, setLighting] = useState('Daylight');
   const [angle, setAngle] = useState('Current view');
+  const [renderProgress, setRenderProgress] = useState(null);
+  const [renderError, setRenderError] = useState('');
   const [notice, setNotice] = useState('');
   const [cutFilter, setCutFilter] = useState('all');
   const viewport = useRef(null);
+  const activeRender = useRef(null);
   const projectFileInput = useRef(null);
   const noticeTimer = useRef(null);
   const item = project.items.find(entry => entry.id === selected);
@@ -209,6 +216,7 @@ function App() {
     }, 100);
     return () => clearTimeout(timer);
   }, []);
+  useEffect(() => () => activeRender.current?.abort(), []);
 
   useEffect(() => {
     try {
@@ -393,19 +401,41 @@ function App() {
     setDirty(true);
   }
 
-  function renderImage() {
-    if (!viewport.current) return;
+  function openRenderDialog() {
+    setRenderError('');
+    setSection('Design');
+    setDialog('render');
+  }
+
+  function closeRenderDialog() {
+    activeRender.current?.abort();
+    setDialog(null);
+  }
+
+  async function renderImage() {
+    if (activeRender.current) return;
+    const controller = new AbortController();
+    activeRender.current = controller;
     const [width, height] = resolution.split(' × ').map(Number);
+    setRenderError('');
+    setRenderProgress({ phase: 'Preparing scene', fraction: 0 });
     try {
-      const url = viewport.current.capture(width, height, lighting, angle);
-      const image = { url, width, height, project: project.id, id: crypto.randomUUID(), lighting, angle, created: Date.now() };
+      const camera = prepareRenderCamera(project.room, width, height, angle, view, viewport.current?.getCamera());
+      const { samples, bounces } = renderPresets[quality];
+      const png = await renderOnCpu(project, camera, { width, height, samples, bounces, lighting }, controller.signal, setRenderProgress);
+      const url = await renderDataUrl(png);
+      if (controller.signal.aborted) return;
+      const image = { url, width, height, project: project.id, id: crypto.randomUUID(), lighting, angle, quality, created: Date.now() };
       setRenders(entries => [image, ...entries]);
       storeRender(image).catch(() => notify('This render is available to download for this session.'));
       setShownRender(image.id);
       setDialog(null);
       setSection('Renders');
     } catch (error) {
-      notify(error.message);
+      if (!controller.signal.aborted) setRenderError(error.message || 'The render could not finish.');
+    } finally {
+      activeRender.current = null;
+      setRenderProgress(null);
     }
   }
 
@@ -444,7 +474,7 @@ function App() {
       <div className="header-actions">
         <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
         <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
-        <button className="button primary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={17} /> Render</button>
+        <button className="button primary" onClick={openRenderDialog}><Camera size={17} /> Render</button>
       </div>
     </header>
     <nav className="workspace-nav" aria-label="Workspace">
@@ -472,18 +502,18 @@ function App() {
         <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} />
       </div>
       {section === 'Renders' && <article className="output">
-        <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={17} /> New render</button></div>
+        <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={openRenderDialog}><Camera size={17} /> New render</button></div>
         {currentRender ? <div className="render-gallery">
           <div className="render-choices">{projectRenders.map((render, index) => <button key={render.id} className={currentRender.id === render.id ? 'active' : ''} onClick={() => setShownRender(render.id)}><img src={render.url} alt="" /><span>Render {projectRenders.length - index}</span></button>)}</div>
           <div className="render-preview"><img src={currentRender.url} alt={`Rendered ${project.name}`} /><div>
-            <span>{currentRender.width} × {currentRender.height} · {currentRender.lighting} · {currentRender.angle}</span>
+            <span>{currentRender.width} × {currentRender.height}{currentRender.quality && ` · ${renderPresets[currentRender.quality]?.label}`} · {currentRender.lighting} · {currentRender.angle}</span>
             <span className="render-actions"><button className="button secondary" onClick={() => saveOutput('png', `${slug}-render`, currentRender.url)}><ArrowDownToLine size={16} /> {desktop ? 'Save PNG' : 'Download PNG'}</button><IconButton icon={Trash2} label="Delete render" className="delete-button" onClick={async () => {
               try { await deleteRender(currentRender.id); setRenders(entries => entries.filter(image => image.id !== currentRender.id)); }
               catch { notify('The browser could not delete this render.'); }
             }} /></span>
           </div></div>
         </div>
-          : <div className="output-empty"><Image size={34} /><h2>No renders yet</h2><p>Capture the current camera view as a PNG.</p><button className="button secondary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={16} /> Create a render</button></div>}
+          : <div className="output-empty"><Image size={34} /><h2>No renders yet</h2><p>Render your design to a PNG.</p><button className="button secondary" onClick={openRenderDialog}><Camera size={16} /> Create a render</button></div>}
       </article>}
       {section === 'Cut list' && <article className="output">
         <div className="output-heading"><div><h1>Furniture cut list</h1><p>{project.name}</p></div><button className="button primary" disabled={!visibleParts.length} onClick={() => saveOutput('csv', `${slug}-cut-list`, '\uFEFF' + cutCsv(visibleParts))}><ArrowDownToLine size={17} /> Export CSV</button></div>
@@ -516,8 +546,24 @@ function App() {
         else { updateProject({ ...project, name: name.trim() }); setDialog(null); }
       }}><label>Project name<input value={name} required maxLength={70} autoFocus onChange={event => setName(event.target.value)} placeholder="e.g. Garden Apartment Kitchen" /></label><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setDialog('projects')}><ArrowLeft size={15} /> Projects</button><button type="submit" className="button primary">{dialog === 'create' ? 'Create project' : 'Save name'}</button></div></form>
     </Modal>}
-    {dialog === 'render' && <Modal title="Render current view" onClose={() => setDialog(null)}>
-      <div className="modal-form"><label>Camera angle<select value={angle} onChange={event => setAngle(event.target.value)}><option>Current view</option><option>Interior</option></select></label><label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}><option>1200 × 750</option><option>1600 × 1000</option><option>2400 × 1500</option></select></label><label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Daylight</option><option>Soft evening</option></select></label><div className="modal-actions"><button className="button secondary" onClick={() => setDialog(null)}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div></div>
+    {dialog === 'render' && <Modal title={renderProgress ? 'Rendering image' : 'Render scene'} onClose={closeRenderDialog}>
+      {renderProgress ? <div className="render-progress">
+        <div role="status"><span>{renderProgress.phase}</span><strong>{Math.floor(renderProgress.fraction * 100)}%</strong></div>
+        <progress aria-label="Render progress" value={renderProgress.fraction} max={1} />
+        <div className="modal-actions"><button className="button secondary" onClick={() => activeRender.current?.abort()}>Cancel render</button></div>
+      </div> : <div className="modal-form">
+        <label>Camera angle<select value={angle} onChange={event => setAngle(event.target.value)}><option>Current view</option><option>Interior</option></select></label>
+        <label>Quality preset<select value={quality} onChange={event => {
+          const preset = event.target.value;
+          setQuality(preset);
+          setResolution(renderPresets[preset].resolution);
+        }}>{Object.entries(renderPresets).map(([id, preset]) => <option key={id} value={id}>{preset.label}</option>)}</select></label>
+        <label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}>{resolutions.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Daylight</option><option>Soft evening</option></select></label>
+        <p className="render-hint">Draft is quickest on older PCs. CPU rendering uses up to two workers.</p>
+        {renderError && <p role="alert" className="render-error">{renderError}</p>}
+        <div className="modal-actions"><button className="button secondary" onClick={closeRenderDialog}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div>
+      </div>}
     </Modal>}
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
       <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Rotate selected model 45°', 'Space'], ['Pan', 'H'], ['Orbit', 'R'], ['Fit room', 'F'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Right-drag to orbit and scroll to zoom.</p>

@@ -73,71 +73,29 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
   const graphics = useRef(null);
   const props = useRef(null);
   const [error, setError] = useState(false);
+  const [restartFailed, setRestartFailed] = useState(false);
   props.current = { project, selected, view, tool, snap, onSelect, onTransform, onZoom };
+  const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
     focus() { graphics.current?.renderer.domElement.focus({ preventScroll: true }); },
     zoom(factor) { graphics.current?.zoom(factor); },
     reset() { graphics.current?.frame(); },
-    capture(width, height, lighting, angle) {
-      const g = graphics.current;
-      if (!g) throw new Error('The 3D renderer is unavailable.');
-      const { renderer, scene, camera, selection, gizmos, applyRoomVisibility, invalidate } = g;
-      const interior = angle === 'Interior';
-      const renderCamera = interior ? new T.PerspectiveCamera(55, width / height, 0.05, 100) : camera.clone();
-      if (interior) {
-        const room = props.current.project.room;
-        renderCamera.position.set(room.width * 0.00043, 1.63, room.depth * 0.00045);
-        renderCamera.lookAt(-room.width * 0.00012, 1.15, -room.depth * 0.00034);
-      } else if (renderCamera.isPerspectiveCamera) {
-        if (width / height < camera.aspect) {
-          const halfFov = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
-          renderCamera.fov = T.MathUtils.radToDeg(2 * Math.atan(halfFov * camera.aspect * height / width));
-        }
-        renderCamera.aspect = width / height;
-      } else {
-        const vertical = Math.max(camera.top, camera.right * height / width);
-        Object.assign(renderCamera, { top: vertical, bottom: -vertical, left: -vertical * width / height, right: vertical * width / height });
-      }
-      renderCamera.updateProjectionMatrix();
-      const size = renderer.getSize(new T.Vector2());
-      const pixelRatio = renderer.getPixelRatio();
-      const exposure = renderer.toneMappingExposure;
-      const gizmosVisible = gizmos.root.visible;
-      try {
-        selection.visible = gizmos.root.visible = false;
-        applyRoomVisibility(renderCamera);
-        scene.background = new T.Color(lighting === 'Soft evening' ? '#c6b8a8' : '#e7e2d8');
-        renderer.toneMappingExposure = lighting === 'Soft evening' ? 0.74 : 1.03;
-        renderer.setPixelRatio(1);
-        renderer.setSize(width, height, false);
-        renderer.render(scene, renderCamera);
-        return renderer.domElement.toDataURL('image/png');
-      } finally {
-        scene.background = null;
-        renderer.toneMappingExposure = exposure;
-        selection.visible = true;
-        gizmos.root.visible = gizmosVisible;
-        applyRoomVisibility(camera);
-        renderer.setPixelRatio(pixelRatio);
-        renderer.setSize(size.x, size.y, false);
-        invalidate();
-      }
-    },
+    getCamera() { return graphics.current?.camera; },
   }), []);
 
   useEffect(() => {
     const host = holder.current;
     let renderer;
     try {
-      renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+      renderer = new T.WebGLRenderer({ antialias: !softwareGraphics, alpha: true });
     } catch {
       setError(true);
       return;
     }
     rendererOptions(renderer);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.65));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, softwareGraphics ? 1 : 1.65));
+    renderer.shadowMap.enabled = !softwareGraphics;
     renderer.shadowMap.type = T.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     const canvas = renderer.domElement;
@@ -166,8 +124,8 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
     const gizmos = createGizmos();
     scene.add(ground, shell, items, selection, gizmos.root);
     const g = {
-      renderer, scene, camera: perspective, controls, items, selection, gizmos, walls: [], pendants: [],
-      selectedModel: null, selectedItem: null, applyRoomVisibility, invalidate, layoutGizmos, fit, zoom, frame,
+      renderer, camera: perspective, controls, items, selection, gizmos, walls: [], pendants: [],
+      selectedModel: null, selectedItem: null, invalidate, layoutGizmos, zoom, frame,
       updateSettings, rebuildRoom, rebuildItems, updateSelection,
     };
 
@@ -390,6 +348,12 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
   }, [tool]);
 
   return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={`${view} room design viewport`}>
-    {error && <div className="scene-error">WebGL is unavailable in this browser. You can still edit the project and export its cut list.</div>}
+    {error && <div className="scene-error">
+      <p>WebGL is unavailable. You can still render with the CPU, edit through the Inspector, and export cut lists.</p>
+      {window.visualizerDesktop && !softwareGraphics && <button className="button secondary" onClick={() => {
+        window.visualizerDesktop.enableSoftwareGraphics().catch(() => setRestartFailed(true));
+      }}>Restart with software 3D</button>}
+      {restartFailed && <p role="alert">Software 3D could not be enabled.</p>}
+    </div>}
   </div>;
 });

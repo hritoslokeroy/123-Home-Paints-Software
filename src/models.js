@@ -1,22 +1,30 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { catalogById, finishById } from './design';
+import { catalogById, finishById } from './design.js';
 
 const materials = new Map();
 const textures = new Map();
 const unitBox = new T.BoxGeometry();
 const roundedBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.025);
+const renderRoundedBox = new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
 const standard = (color, roughness = 0.78, metalness = 0) => {
   const key = [color, roughness, metalness].join(':');
   if (!materials.has(key)) materials.set(key, new T.MeshStandardMaterial({ color, roughness, metalness }));
   return materials.get(key);
 };
 
+function textureCanvas(width, height) {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
 function grain(light, dark, plank = false) {
   const key = [light, dark, plank].join(':');
   if (textures.has(key)) return textures.get(key);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
+  const canvas = textureCanvas(512, 512);
   const ctx = canvas.getContext('2d');
   let seed = 171;
   const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -61,8 +69,7 @@ function wood(finish) {
 
 function quartz() {
   if (!materials.has('quartz')) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 256;
+    const canvas = textureCanvas(256, 256);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#e2d9c8';
     ctx.fillRect(0, 0, 256, 256);
@@ -96,7 +103,7 @@ function radial(group, top, bottom, h, x, y, z, mat, edges = 24) {
 
 function tube(group, points, radius, mat) {
   const curve = new T.CatmullRomCurve3(points.map(point => new T.Vector3(...point)));
-  const mesh = new T.Mesh(new T.TubeGeometry(curve, 20, radius, 8, false), mat);
+  const mesh = new T.Mesh(new T.TubeGeometry(curve, points.length === 2 ? 1 : 20, radius, 8, false), mat);
   mesh.castShadow = true;
   group.add(mesh);
   return mesh;
@@ -110,7 +117,7 @@ export function buildModel(item) {
   const model = catalogById[item.type];
   const w = m(item.width), h = m(item.height), d = m(item.depth);
   const finish = finishById[item.finish];
-  const body = finish.kind === 'wood' ? wood(finish.id) : standard(finish.color);
+  const body = finish.kind === 'wood' ? wood(finish.id) : standard(finish.color, 0.59);
   const gap = standard('#2a2b23');
   const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
@@ -259,6 +266,15 @@ function plant(group, x, y, z, scale = 1) {
   }
 }
 
+export function roomWindow(room, staged) {
+  const w = m(room.width), d = m(room.depth), h = m(room.height);
+  if (!staged || h <= 1.8) return null;
+  return {
+    x: w * 0.235, y: Math.min(h - 0.60, 1.83), z: -d / 2,
+    width: Math.min(w * 0.32, 1.7), height: Math.min(1, h * 0.36),
+  };
+}
+
 export function buildRoom(room, staged) {
   const group = new T.Group();
   const w = m(room.width), d = m(room.depth), h = m(room.height);
@@ -269,7 +285,8 @@ export function buildRoom(room, staged) {
   const dark = standard('#48483b');
   const oak = wood('oak');
   const brass = standard('#ae8559', 0.48, 0.35);
-  function addWall(axis, boundary, side, material) {
+  const opening = roomWindow(room, staged);
+  function addWall(axis, boundary, side, material, windowOpening = null) {
     const wallGroup = new T.Group();
     wallGroup.name = 'room-wall';
     wallGroup.userData.wall = { axis, boundary, side };
@@ -278,7 +295,18 @@ export function buildRoom(room, staged) {
       box(wallGroup, 0.12, h, d + 0.24, boundary + side * 0.06, h / 2, 0, material);
       box(wallGroup, 0.026, 0.09, d, boundary - side * 0.012, 0.048, 0, trim);
     } else {
-      box(wallGroup, w, h, 0.12, 0, h / 2, boundary + side * 0.06, material);
+      const center = boundary + side * 0.06;
+      if (windowOpening) {
+        const { x, y, width, height } = windowOpening;
+        const bottom = y - height / 2, top = y + height / 2;
+        const start = x - width / 2, end = x + width / 2;
+        box(wallGroup, w, bottom, 0.12, 0, bottom / 2, center, material);
+        box(wallGroup, w, h - top, 0.12, 0, (h + top) / 2, center, material);
+        box(wallGroup, start + w / 2, height, 0.12, (start - w / 2) / 2, y, center, material);
+        box(wallGroup, w / 2 - end, height, 0.12, (end + w / 2) / 2, y, center, material);
+      } else {
+        box(wallGroup, w, h, 0.12, 0, h / 2, center, material);
+      }
       box(wallGroup, w, 0.09, 0.027, 0, 0.048, boundary - side * 0.012, trim);
     }
     return wallGroup;
@@ -286,7 +314,7 @@ export function buildRoom(room, staged) {
   box(group, w + 0.15, 0.14, d + 0.14, 0, -0.075, 0, standard('#97826b'));
   box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room.flooring));
   const leftWall = addWall('x', left, -1, wall);
-  const backWall = addWall('z', back, -1, plaster);
+  const backWall = addWall('z', back, -1, plaster, opening);
   addWall('x', -left, 1, wall);
   addWall('z', -back, 1, plaster);
   if (!staged) return group;
@@ -294,8 +322,9 @@ export function buildRoom(room, staged) {
   decor.name = 'staging';
   group.add(decor);
   const tile = ['#cfc5af', '#d5cbb6', '#d8cdb8', '#dbcfba', '#c4baa5', '#d3c8b3'].map(color => standard(color, 0.44));
-  const rows = Math.max(0, Math.min(6, Math.floor((h - 0.9) / 0.108)));
-  box(backWall, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
+  const backsplashHeight = opening ? opening.y - opening.height / 2 - 0.90 : h - 0.90;
+  const rows = Math.max(0, Math.min(6, Math.floor(backsplashHeight / 0.108)));
+  if (rows) box(backWall, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
   for (let row = 0; row < rows; row++) {
     const y = 0.952 + row * 0.107;
     const cols = Math.round(w / 0.16);
@@ -309,16 +338,15 @@ export function buildRoom(room, staged) {
       box(leftWall, 0.013, 0.104, tileD - 0.004, left + 0.01, y, back + (i + 0.5) * tileD, tile[(row * 17 + i * 13) % tile.length]);
     }
   }
-  if (h > 1.8) {
-    const windowX = w * 0.235;
-    const windowY = Math.min(h - 0.60, 1.83);
-    const windowW = Math.min(w * 0.32, 1.7), windowH = Math.min(1.00, h * 0.36);
-    box(backWall, windowW + 0.10, windowH + 0.10, 0.045, windowX, windowY, back + 0.033, trim);
+  if (opening) {
+    const { x: windowX, y: windowY, width: windowW, height: windowH } = opening;
     const landscape = new T.MeshBasicMaterial({ map: landscapeTexture() });
-    const view = new T.Mesh(new T.PlaneGeometry(windowW, windowH), landscape);
-    view.position.set(windowX, windowY, back + 0.058);
+    const view = new T.Mesh(new T.PlaneGeometry(windowW + 0.42, windowH + 0.35), landscape);
+    view.position.set(windowX, windowY, back - 0.155);
     backWall.add(view);
     for (const s of [-1, 1]) {
+      box(backWall, 0.046, windowH + 0.075, 0.035, windowX + s * (windowW / 2 + 0.022), windowY, back + 0.018, trim);
+      box(backWall, windowW + 0.075, 0.046, 0.035, windowX, windowY + s * (windowH / 2 + 0.022), back + 0.018, trim);
       box(backWall, 0.026, windowH + 0.027, 0.035, windowX + s * windowW / 2, windowY, back + 0.071, dark);
       box(backWall, windowW + 0.028, 0.027, 0.035, windowX, windowY + s * windowH / 2, back + 0.071, dark);
     }
@@ -350,9 +378,7 @@ export function buildRoom(room, staged) {
 
 function landscapeTexture() {
   if (textures.has('landscape')) return textures.get('landscape');
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 384;
+  const canvas = textureCanvas(640, 384);
   const ctx = canvas.getContext('2d');
   const sky = ctx.createLinearGradient(0, 0, 0, 384);
   sky.addColorStop(0, '#c8d6cb');
@@ -390,4 +416,10 @@ export function disposeModel(group) {
       object.material.dispose();
     }
   });
+}
+
+export function renderGeometry(mesh) {
+  if (mesh.geometry !== roundedBox) return mesh.geometry;
+  // Most handles and flutes have sub-pixel bevels in a finished image.
+  return Math.min(mesh.scale.x, mesh.scale.y, mesh.scale.z) < 0.018 ? unitBox : renderRoundedBox;
 }

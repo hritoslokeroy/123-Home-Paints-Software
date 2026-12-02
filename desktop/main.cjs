@@ -1,10 +1,13 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { open, readFile, rename, unlink } = require('node:fs/promises');
+const { existsSync } = require('node:fs');
+const { mkdir, open, readFile, rename, unlink, writeFile } = require('node:fs/promises');
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } = require('electron');
 
 const appUrl = 'visualizer://local/';
 const appId = 'com.123homepaints.visualizer';
+const preferredGraphics = path.join(app.getPath('userData'), 'software-graphics');
+const softwareGraphics = existsSync(preferredGraphics);
 const maxProjectBytes = 8 * 1024 * 1024;
 const maxExportBytes = 24 * 1024 * 1024;
 const pngPrefix = 'data:image/png;base64,';
@@ -24,9 +27,10 @@ const mimeTypes = {
 const contentPolicy = [
   "default-src 'none'",
   "script-src 'self'",
+  "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self'",
+  "font-src 'self' data:",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
@@ -37,6 +41,10 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
 }]);
 app.commandLine.appendSwitch('disable-background-networking');
+if (softwareGraphics) {
+  app.commandLine.appendSwitch('use-angle', 'swiftshader');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
 
 async function openBundledAsset(request) {
   const url = new URL(request.url);
@@ -144,6 +152,7 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: softwareGraphics ? ['--visualizer-software-graphics'] : [],
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -175,6 +184,14 @@ if (!app.requestSingleInstanceLock()) {
     runtime.setPermissionRequestHandler((_contents, _permission, complete) => complete(false));
     runtime.setPermissionCheckHandler(() => false);
     registerFileDialogs();
+    ipcMain.handle('visualizer:software-graphics', async event => {
+      trustedWindow(event);
+      if (softwareGraphics) return;
+      await mkdir(path.dirname(preferredGraphics), { recursive: true });
+      await writeFile(preferredGraphics, 'enabled\n');
+      app.relaunch();
+      app.quit();
+    });
     createWindow();
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) createWindow();

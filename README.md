@@ -6,7 +6,7 @@ An offline desktop editor for kitchen and interior design. The starter project, 
 
 The Windows x64 installer includes the desktop runtime, editor, and model library for offline use. [Download the Windows installer](https://github.com/hritoslokeroy/123-Home-Paints-Software/releases/latest)
 
-Run the downloaded setup program, choose an installation folder, and open **123 Home Visualizer** from the Start menu or desktop shortcut. The 3D viewport needs WebGL 2 support from your graphics drivers.
+Run the downloaded setup program, choose an installation folder, and open **123 Home Visualizer** from the Start menu or desktop shortcut. If the graphics driver cannot open the viewport, select **Restart with software 3D** from the viewport message.
 
 The current build is unsigned, so Windows may display an unknown publisher prompt. The app stores its project library and render gallery under `%APPDATA%\123 Home Visualizer` for the current Windows account.
 
@@ -14,10 +14,22 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 
 1. Choose a model from the library or on the canvas. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
 2. Use **Rotate model** and drag the ring to turn the selected model around its vertical axis. Press **Space** or choose **45°** in the Inspector to turn it by 45°. Snap uses 50 mm increments for movement and 15° increments when dragging the rotation ring.
-3. Switch between the **2D** floor plan and the **3D** perspective view. As you orbit in 3D, walls between the camera and the room hide automatically. Choose **Render** to capture the viewport or an interior camera angle, then save the result as a PNG.
+3. Switch between the **2D** floor plan and the **3D** perspective view. As you orbit in 3D, walls between the camera and the room hide automatically. Choose **Render** for the current camera or an interior angle, then save the result as a PNG.
 4. Open **Cut list** to review the panel schedule and export a CSV. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
 
 Projects save automatically on the computer. From **My projects**, choose **Export current project** to save a `.123hv` file and **Open project file** to open it. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
+
+## CPU rendering
+
+The offline renderer uses up to two CPU workers for soft shadows, indirect light, and rough material reflections. It denoises the image before converting it to PNG. Choose **Daylight** or **Soft evening**, and use the progress dialog to cancel a render if needed.
+
+| Preset | Default size | When to use it |
+| --- | --- | --- |
+| Draft | 640 × 400 | Check the camera angle and lighting on an older PC |
+| Balanced | 960 × 600 | Render a finished image on a slower processor |
+| High quality | 1600 × 1000 | Allow more time for extra samples and light bounces |
+
+Start with Draft on a third- or fourth-generation Core i3. Render time varies with the camera, resolution, geometry, and processor. The CPU renderer can generate a PNG even while the viewport is unavailable.
 
 ## Build from source
 
