@@ -1,0 +1,41 @@
+name: Publish Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:win
+      - name: Verify installation
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = (Get-Item "release/123-Home-Visualizer-Setup-$version-x64.exe").FullName
+          $installDir = Join-Path $env:RUNNER_TEMP '123-home-visualizer-install'
+          $setup = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)." }
+          if (!(Test-Path (Join-Path $installDir '123 Home Visualizer.exe'))) { throw 'The desktop executable was not installed.' }
+          $expected = Get-FileHash 'release/win-unpacked/resources/app.asar'
+          $installed = Get-FileHash (Join-Path $installDir 'resources/app.asar')
+          if ($expected.Hash -ne $installed.Hash) { throw 'The installed app differs from the packaged app.' }
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = "release/123-Home-Visualizer-Setup-$version-x64.exe"
+          gh release create "v$version" $installer --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "123 Home Visualizer $version" --notes 'Full offline installer for Windows x64. The editor, rendering and cut-list export use local resources. Windows may show an unknown publisher prompt for this unsigned build.'
