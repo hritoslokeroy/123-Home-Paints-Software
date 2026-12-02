@@ -1,0 +1,20 @@
+appId: com.123homepaints.visualizer
+productName: 123 Home Visualizer
+directories:
+  output: release
+files:
+  - desktop/*.cjs
+  - dist/**/*
+  - package.json
+toolsets:
+  nsis: 1.2.1
+win:
+  target: nsis
+  icon: desktop/icon.ico
+nsis:
+  artifactName: 123-Home-Visualizer-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  runAfterFinish: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cutCsv, cutParts, makeItem, sampleProject } from '../src/design.js';
+
+test('changing cabinet width, thickness, or finish updates the panel schedule', () => {
+  const island = makeItem('island', { width: 2100, depth: 950, thickness: 20, finish: 'ivory' });
+  const parts = cutParts([island]);
+  const side = parts.find(part => part.part === 'Side panel');
+  const bottom = parts.find(part => part.part === 'Top and bottom');
+  const top = parts.find(part => part.part === 'Countertop');
+  assert.deepEqual([side.quantity, side.length, side.width, side.thickness, side.material], [2, 800, 930, 20, 'Warm Ivory']);
+  assert.equal(bottom.length, 2060);
+  assert.deepEqual([top.length, top.width, top.thickness], [2210, 1050, 30]);
+});
+
+test('the example generates positive panel dimensions and excludes premade appliances and stools', () => {
+  const project = sampleProject();
+  const parts = cutParts(project.items);
+  assert.equal(new Set(parts.map(part => part.id)).size, 11);
+  assert.ok(parts.every(part => part.length > 0 && part.width > 0 && part.quantity > 0));
+  assert.ok(!parts.some(part => ['range', 'stool-a', 'stool-b'].includes(part.id)));
+});
+
+test('CSV includes millimeter units and quotes module names', () => {
+  const cabinet = makeItem('base', { name: 'Cabinet, "A"' });
+  const csv = cutCsv(cutParts([cabinet]));
+  assert.match(csv, /"Length \(mm\)","Width \(mm\)","Thickness \(mm\)"/);
+  assert.match(csv, /"Cabinet, ""A""","Side panel"/);
+});
+
+test('CSV treats formula-like names from imported projects as text', () => {
+  const cabinet = makeItem('base', { name: ' =1+2' });
+  assert.match(cutCsv(cutParts([cabinet])), /"' =1\+2","Side panel"/);
+});

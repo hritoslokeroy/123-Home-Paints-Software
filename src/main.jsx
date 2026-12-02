@@ -1,0 +1,508 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ArrowDownToLine, ArrowLeft, ArrowUpRight, Box, Camera, Check, ChevronDown, ChevronRight,
+  CircleHelp, ClipboardList, Copy, Crosshair, Folder, FolderOpen, Hand, Image, Layers3, Maximize, Minus,
+  MousePointer2, Move, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
+} from 'lucide-react';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/manrope';
+import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
+import { createThumbnails, Viewport } from './Viewport';
+import { maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
+import { deleteRender, loadRenders, storeRender } from './render-storage';
+import './style.css';
+
+const storageKey = '123-home-visualizer:projects:v1';
+const desktop = window.visualizerDesktop;
+const storageUnavailable = desktop ? 'Local project storage is unavailable.' : 'Browser storage is unavailable.';
+const outputTypes = {
+  project: ['123hv', 'application/json'],
+  csv: ['csv', 'text/csv;charset=utf-8'],
+  png: ['png', 'image/png'],
+};
+const categories = ['All', 'Base', 'Wall', 'Tall', 'Appliances', 'Furniture'];
+const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
+
+function loadProjects() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved?.projects?.length) return saved;
+  } catch { /* A fresh project is available if storage is unavailable. */ }
+  const initial = sampleProject();
+  return { active: initial.id, projects: [initial] };
+}
+
+function IconButton({ icon: Icon, label, size = 18, className = '', ...props }) {
+  return <button type="button" title={label} aria-label={label} className={`icon-button ${className}`} {...props}><Icon size={size} strokeWidth={1.8} /></button>;
+}
+
+function download(url, filename) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+}
+
+function downloadOutput(kind, basename, content) {
+  const [extension, type] = outputTypes[kind];
+  const file = basename + '.' + extension;
+  if (kind === 'png') {
+    download(content, file);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  download(url, file);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function NumberField({ label, value, onChange, min, max, unit = 'mm' }) {
+  return <label className="number-field"><span>{label}</span><span className="number-input">
+    <input type="number" min={min} max={max} key={value} defaultValue={value} onBlur={event => {
+      const raw = event.currentTarget.value;
+      const next = raw === '' ? value : Math.min(max, Math.max(min, Math.round(Number(raw))));
+      event.currentTarget.value = next;
+      if (next !== value && Number.isFinite(next)) onChange(next);
+    }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+    <span>{unit}</span>
+  </span></label>;
+}
+
+function Catalog({ onAdd, thumbnails }) {
+  const [category, setCategory] = useState('All');
+  const [query, setQuery] = useState('');
+  const filtered = catalog.filter(item => (category === 'All' || item.category === category) && item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return <aside className="catalog panel">
+    <div className="panel-heading"><div className="panel-title"><Layers3 size={18} /> <h2>Model library</h2></div></div>
+    <div className="library-controls">
+      <label className="search"><Search size={16} /><input aria-label="Search models" placeholder="Search models…" value={query} onChange={event => setQuery(event.target.value)} />{query && <IconButton icon={X} label="Clear search" size={14} onClick={() => setQuery('')} />}</label>
+      <div className="categories" aria-label="Model categories">{categories.map(label => <button key={label} className={category === label ? 'active' : ''} aria-pressed={category === label} onClick={() => setCategory(label)}>{label}</button>)}</div>
+    </div>
+    <div className="catalog-scroll">
+      <div className="catalog-label"><span>{category === 'All' ? 'All models' : category}</span><span>{filtered.length} models</span></div>
+      <div className="model-grid">
+        {filtered.map(item => <button key={item.id} className="model-card" onClick={() => onAdd(item.id)} aria-label={`Add ${item.name}`}>
+          <span className="model-image">{thumbnails[item.id] ? <img src={thumbnails[item.id]} alt="" /> : <Box size={29} strokeWidth={1} />}<span className="model-add"><Plus size={13} /></span></span>
+          <span className="model-name">{item.name}</span>
+          <span className="model-size">{item.size[0]} × {item.size[2]} mm</span>
+        </button>)}
+      </div>
+      {!filtered.length && <p className="empty-library">No models match your search.</p>}
+    </div>
+    <div className="library-foot"><Box size={14} /> Click a model to add it to your room</div>
+  </aside>;
+}
+
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, duplicate, remove, thumbnails, mode, setMode }) {
+  const room = project.room;
+  const area = (room.width * room.depth / 1e6).toFixed(1);
+  return <aside className="inspector panel">
+    <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
+    <div className="inspect-tabs">
+      {['Object', 'Room'].map(tab => <button className={mode === tab ? 'active' : ''} key={tab} aria-pressed={mode === tab} onClick={() => setMode(tab)}>{tab}</button>)}
+    </div>
+    <div className="inspect-scroll">
+      {mode === 'Object' && item && <>
+        <div className="selected-object">
+          <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
+          <div><strong>{item.name}</strong><span>{catalogById[item.type].appliance ? 'Appliance' : catalogById[item.type].furniture ? 'Furniture' : 'Cabinet module'}</span></div>
+          <IconButton icon={Crosshair} label="Select in viewport" onClick={() => select(item.id)} size={15} className="selected-indicator" />
+        </div>
+        <section className="inspect-section">
+          <h3>Dimensions <span>mm</span></h3>
+          <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]} min={field === 'height' ? (item.type === 'drawer' ? 450 : 220) : 180} max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
+        </section>
+        <section className="inspect-section finish-section">
+          <h3>Finish</h3>
+          <p className="finish-name">{finishById[item.finish].name}</p>
+          <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
+        </section>
+        <section className="inspect-section">
+          <h3>Placement</h3>
+          <div className="dimension-grid placement">
+            <NumberField label="X position" value={item.x} min={-room.width / 2} max={room.width / 2} onChange={value => updateItem(item.id, { x: value })} />
+            <NumberField label="Z position" value={item.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => updateItem(item.id, { z: value })} />
+            <NumberField label="Elevation" value={item.elevation} min={0} max={room.height} onChange={value => updateItem(item.id, { elevation: value })} />
+            <NumberField label="Rotation" value={item.rotation} min={0} max={359} unit="°" onChange={value => updateItem(item.id, { rotation: value })} />
+          </div>
+          {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
+        </section>
+        <div className="inspect-actions"><button className="button secondary" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
+      </>}
+      {mode === 'Object' && !item && <div className="inspector-empty"><Box size={25} /><h3>No object selected</h3><p>Choose a model in the viewport or from the objects below.</p></div>}
+      {mode === 'Object' && <section className="inspect-section object-list">
+        <h3>Scene objects <span>{project.items.length}</span></h3>
+        {project.items.map(object => <button className={item?.id === object.id ? 'active' : ''} key={object.id} onClick={() => select(object.id)}><Box size={13} /> {object.name}<ChevronRight size={13} /></button>)}
+      </section>}
+      {mode === 'Room' && <>
+        <div className="room-info"><strong>{area} m²</strong><span>Floor area</span></div>
+        <section className="inspect-section">
+          <h3>Room dimensions <span>mm</span></h3>
+          <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={room[field]} min={field === 'height' ? 1800 : 2200} max={field === 'height' ? 5000 : 12000} onChange={value => updateRoom({ [field]: value })} />)}</div>
+        </section>
+        <section className="inspect-section">
+          <h3>Floor material</h3>
+          <select className="select-input" aria-label="Floor material" value={room.flooring} onChange={event => updateRoom({ flooring: event.target.value })}><option value="oak">Natural oak</option><option value="stone">Honed stone</option></select>
+        </section>
+        {project.staged !== undefined && <section className="inspect-section">
+          <h3>Room styling</h3>
+          <label className="toggle-field"><input type="checkbox" checked={project.staged} onChange={event => toggleStaging(event.target.checked)} /> Architectural accents</label>
+        </section>}
+      </>}
+    </div>
+  </aside>;
+}
+
+function Modal({ title, onClose, children, wide = false }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''}`} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="modal-inner"><div className="modal-title"><h2>{title}</h2><IconButton icon={X} label="Close dialog" onClick={onClose} /></div>{children}</div>
+  </dialog>;
+}
+
+function App() {
+  const [library, setLibrary] = useState(loadProjects);
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  const project = library.projects.find(entry => entry.id === library.active) ?? library.projects[0];
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const [selected, setSelected] = useState(project.items.find(item => item.type === 'island')?.id ?? null);
+  const [inspectorMode, setInspectorMode] = useState('Object');
+  const [view, setView] = useState('3D');
+  const [tool, setTool] = useState('select');
+  const [snap, setSnap] = useState(true);
+  const [zoom, setZoom] = useState(100);
+  const [section, setSection] = useState('Design');
+  const [dirty, setDirty] = useState(false);
+  const [history, setHistory] = useState({ past: [], future: [] });
+  const [dialog, setDialog] = useState(null);
+  const [name, setName] = useState('');
+  const [thumbnails, setThumbnails] = useState({});
+  const [renders, setRenders] = useState([]);
+  const [shownRender, setShownRender] = useState(null);
+  const [resolution, setResolution] = useState('1600 × 1000');
+  const [lighting, setLighting] = useState('Daylight');
+  const [angle, setAngle] = useState('Current view');
+  const [notice, setNotice] = useState('');
+  const [cutFilter, setCutFilter] = useState('all');
+  const viewport = useRef(null);
+  const projectFileInput = useRef(null);
+  const noticeTimer = useRef(null);
+  const item = project.items.find(entry => entry.id === selected);
+  const parts = cutParts(project.items);
+  const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
+  const projectRenders = renders.filter(render => render.project === project.id);
+  const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
+  const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try { setThumbnails(createThumbnails()); }
+      catch { /* The catalog keeps its icons when WebGL is unavailable. */ }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify(library));
+    } catch { /* The current project is still available in memory. */ }
+    function saveOnClose() {
+      try { localStorage.setItem(storageKey, JSON.stringify(libraryRef.current)); }
+      catch { /* Explicit and automatic saves report storage failures. */ }
+    }
+    window.addEventListener('pagehide', saveOnClose);
+    let active = true;
+    loadRenders().then(images => {
+      if (active) setRenders(existing => [...existing, ...images.filter(image => !existing.some(entry => entry.id === image.id))]);
+    }).catch(() => {});
+    return () => { active = false; window.removeEventListener('pagehide', saveOnClose); };
+  }, []);
+
+  useEffect(() => {
+    if (cutFilter !== 'all' && !project.items.some(entry => entry.id === cutFilter)) setCutFilter('all');
+  }, [cutFilter, project.items]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const timeout = setTimeout(() => {
+      try { localStorage.setItem(storageKey, JSON.stringify(library)); setDirty(false); }
+      catch { notify(storageUnavailable); }
+    }, 850);
+    return () => clearTimeout(timeout);
+  }, [library, dirty]);
+
+  function notify(message) {
+    clearTimeout(noticeTimer.current);
+    setNotice(message);
+    noticeTimer.current = setTimeout(() => setNotice(''), 2600);
+  }
+
+  function updateProject(next, track = true) {
+    const current = projectRef.current;
+    if (track) setHistory(state => ({ past: [...state.past.slice(-39), current], future: [] }));
+    projectRef.current = next;
+    setLibrary(state => ({ ...state, projects: state.projects.map(entry => entry.id === next.id ? next : entry) }));
+    setDirty(true);
+  }
+
+  function undo() {
+    if (!history.past.length) return;
+    const current = projectRef.current;
+    updateProject(history.past.at(-1), false);
+    setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
+  }
+
+  function redo() {
+    if (!history.future.length) return;
+    const current = projectRef.current;
+    updateProject(history.future[0], false);
+    setHistory({ past: [...history.past, current], future: history.future.slice(1) });
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(library));
+      setDirty(false);
+      notify(desktop ? 'Project saved on this computer.' : 'Project saved to this browser.');
+    } catch {
+      notify(storageUnavailable);
+    }
+  }
+
+  async function saveOutput(kind, basename, content) {
+    try {
+      if (!desktop) downloadOutput(kind, basename, content);
+      else if (await desktop.saveFile(kind, basename, content)) notify('File saved.');
+    } catch {
+      notify('The file could not be saved. Check the destination and try again.');
+    }
+  }
+
+  function importProject(text) {
+    try {
+      const entry = parseProjectFile(text);
+      if (libraryRef.current.projects.some(project => project.id === entry.id)) {
+        entry.id = crypto.randomUUID();
+        entry.name = entry.name.slice(0, 63) + ' (copy)';
+      }
+      openProject(entry, true);
+      notify('Project file opened.');
+    } catch (error) {
+      notify(error.message);
+    }
+  }
+
+  async function openProjectFile() {
+    if (!desktop) {
+      projectFileInput.current?.click();
+      return;
+    }
+    try {
+      const text = await desktop.openProject();
+      if (text !== null) importProject(text);
+    } catch {
+      notify('The project file could not be opened. Choose a .123hv file under 8 MB.');
+    }
+  }
+
+  async function readProjectFile(event) {
+    const [file] = event.currentTarget.files;
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > maxProjectFileBytes) {
+      notify('Choose a project file under 8 MB.');
+      return;
+    }
+    try { importProject(await file.text()); }
+    catch { notify('The project file could not be read.'); }
+  }
+
+  function select(id) {
+    setSelected(id);
+    if (id) setInspectorMode('Object');
+  }
+
+  function add(type) {
+    const current = projectRef.current;
+    const model = catalogById[type];
+    const across = type === 'island' ? 0 : Math.min(current.room.width / 2 - model.size[0] / 2, 1650);
+    const modelItem = makeItem(type, { x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - model.size[2] / 2, 1180)) });
+    updateProject({ ...current, items: [...current.items, modelItem] });
+    select(modelItem.id);
+    setTool('move');
+    notify(`${modelItem.name} added. Drag to position it.`);
+  }
+
+  function updateItem(id, changes) {
+    const current = projectRef.current;
+    const original = current.items.find(entry => entry.id === id);
+    if (!original || Object.entries(changes).every(([key, value]) => original[key] === value)) return;
+    updateProject({ ...current, items: current.items.map(entry => entry.id === id ? { ...entry, ...changes } : entry) });
+  }
+
+  function updateRoom(changes) {
+    const current = projectRef.current;
+    updateProject({ ...current, room: { ...current.room, ...changes } });
+  }
+
+  function duplicate() {
+    if (!item) return;
+    const next = makeItem(item.type, { ...item, id: crypto.randomUUID(), x: Math.min(item.x + 250, project.room.width / 2), z: Math.min(item.z + 250, project.room.depth / 2) });
+    updateProject({ ...project, items: [...project.items, next] });
+    select(next.id);
+    setTool('move');
+  }
+
+  function remove() {
+    if (!item) return;
+    updateProject({ ...project, items: project.items.filter(entry => entry.id !== selected) });
+    select(null);
+  }
+
+  function openProject(entry, create = false) {
+    setLibrary(state => ({ active: entry.id, projects: create ? [...state.projects, entry] : state.projects }));
+    setHistory({ past: [], future: [] });
+    setSelected(entry.items.find(entry => entry.type === 'island')?.id ?? null);
+    setInspectorMode('Object');
+    setView('3D');
+    setTool('select');
+    setCutFilter('all');
+    setSection('Design');
+    setDialog(null);
+    setDirty(true);
+  }
+
+  function renderImage() {
+    if (!viewport.current) return;
+    const [width, height] = resolution.split(' × ').map(Number);
+    try {
+      const url = viewport.current.capture(width, height, lighting, angle);
+      const image = { url, width, height, project: project.id, id: crypto.randomUUID(), lighting, angle, created: Date.now() };
+      setRenders(entries => [image, ...entries]);
+      storeRender(image).catch(() => notify('This render is available to download for this session.'));
+      setShownRender(image.id);
+      setDialog(null);
+      setSection('Renders');
+    } catch (error) {
+      notify(error.message);
+    }
+  }
+
+  useEffect(() => {
+    function shortcuts(event) {
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || dialog) return;
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === 's') { event.preventDefault(); save(); return; }
+      if ((event.metaKey || event.ctrlKey) && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
+      if ((event.metaKey || event.ctrlKey) && key === 'y') { event.preventDefault(); redo(); return; }
+      if (section !== 'Design' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (key === 'delete' || key === 'backspace') { event.preventDefault(); remove(); }
+      if (key === 'v') setTool('select');
+      if (key === 'm') setTool('move');
+      if (key === 'h') setTool('pan');
+      if (key === 'r') setTool('orbit');
+      if (key === 'f') viewport.current?.reset();
+      if (key === 'escape') select(null);
+    }
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
+  });
+
+  return <div className="app">
+    <header className="topbar">
+      <button className="brand" onClick={() => setDialog('projects')} title="Open projects">
+        <span className="brand-symbol"><Box size={22} strokeWidth={1.75} /></span><span><strong>123 Home</strong><small>VISUALIZER</small></span>
+      </button>
+      <div className="project-crumb"><button className="project-folder" aria-label="My projects" title="My projects" onClick={() => setDialog('projects')}><Folder size={16} /></button><ChevronRight size={13} /><button className="project-name" onClick={() => { setName(project.name); setDialog('rename'); }}>{project.name}<ChevronDown size={13} /></button></div>
+      <div className="header-actions">
+        <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
+        <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
+        <button className="button primary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={17} /> Render</button>
+      </div>
+    </header>
+    <nav className="workspace-nav" aria-label="Workspace">
+      <div className="workspace-label"><span></span> Kitchen workspace</div>
+      <div className="workspace-tabs">
+        {[['Design', Box], ['Renders', Image], ['Cut list', ClipboardList]].map(([label, Icon]) => <button key={label} className={section === label ? 'active' : ''} aria-current={section === label ? 'page' : undefined} onClick={() => setSection(label)}><Icon size={16} /><span>{label}</span></button>)}
+      </div>
+      <button className="help-link" onClick={() => setDialog('help')}><CircleHelp size={16} /><span>Shortcuts</span></button>
+    </nav>
+    <main className={section === 'Design' ? 'editor' : 'workspace-page'}>
+      <div className={section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
+        <Catalog onAdd={add} thumbnails={thumbnails} />
+        <section className="viewport">
+          <Viewport ref={viewport} project={project} selected={selected} view={view} tool={tool} snap={snap} onSelect={select} onMove={(id, x, z) => updateItem(id, { x, z })} onZoom={setZoom} />
+          <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div><IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} /></div>
+          <div className="tool-dock" aria-label="Viewport tools">
+            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['pan', Hand, 'Pan (H)'], ['orbit', RotateCw, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={view === '2D' && value === 'orbit'} onClick={() => setTool(value)} />)}
+          </div>
+          {view === '3D' && <button className="view-cube" onClick={() => viewport.current?.reset()} title="Reset perspective" aria-label="Reset perspective"><span className="cube-top">TOP</span><span className="cube-left">FRONT</span><span className="cube-right">RIGHT</span></button>}
+          <div className="viewport-bottom">
+            <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(value => <button key={value} className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => { setView(value); if (value === '2D' && tool === 'orbit') setTool('select'); }}>{value === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{value}</button>)}</div>
+            <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
+          </div>
+        </section>
+        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} />
+      </div>
+      {section === 'Renders' && <article className="output">
+        <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={17} /> New render</button></div>
+        {currentRender ? <div className="render-gallery">
+          <div className="render-choices">{projectRenders.map((render, index) => <button key={render.id} className={currentRender.id === render.id ? 'active' : ''} onClick={() => setShownRender(render.id)}><img src={render.url} alt="" /><span>Render {projectRenders.length - index}</span></button>)}</div>
+          <div className="render-preview"><img src={currentRender.url} alt={`Rendered ${project.name}`} /><div>
+            <span>{currentRender.width} × {currentRender.height} · {currentRender.lighting} · {currentRender.angle}</span>
+            <span className="render-actions"><button className="button secondary" onClick={() => saveOutput('png', `${slug}-render`, currentRender.url)}><ArrowDownToLine size={16} /> {desktop ? 'Save PNG' : 'Download PNG'}</button><IconButton icon={Trash2} label="Delete render" className="delete-button" onClick={async () => {
+              try { await deleteRender(currentRender.id); setRenders(entries => entries.filter(image => image.id !== currentRender.id)); }
+              catch { notify('The browser could not delete this render.'); }
+            }} /></span>
+          </div></div>
+        </div>
+          : <div className="output-empty"><Image size={34} /><h2>No renders yet</h2><p>Capture the current camera view as a PNG.</p><button className="button secondary" onClick={() => { setSection('Design'); setDialog('render'); }}><Camera size={16} /> Create a render</button></div>}
+      </article>}
+      {section === 'Cut list' && <article className="output">
+        <div className="output-heading"><div><h1>Furniture cut list</h1><p>{project.name}</p></div><button className="button primary" disabled={!visibleParts.length} onClick={() => saveOutput('csv', `${slug}-cut-list`, '\uFEFF' + cutCsv(visibleParts))}><ArrowDownToLine size={17} /> Export CSV</button></div>
+        <div className="cut-summary"><div><strong>{new Set(visibleParts.map(part => part.id)).size}</strong><span>Cabinet modules</span></div><div><strong>{visibleParts.reduce((sum, part) => sum + part.quantity, 0)}</strong><span>Cut pieces</span></div><div><strong>{new Set(visibleParts.map(part => part.material)).size}</strong><span>Materials</span></div></div>
+        <div className="cut-table"><div className="cut-filters"><span>Panel schedule</span><select className="select-input" aria-label="Filter cut list by module" value={cutFilter} onChange={event => setCutFilter(event.target.value)}><option value="all">All modules</option>{project.items.filter(entry => parts.some(part => part.id === entry.id)).map((entry, index) => <option key={entry.id} value={entry.id}>{index + 1}. {entry.name}</option>)}</select></div>
+          <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
+            {visibleParts.map(part => <tr key={`${part.id}:${part.part}`}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
+            {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet in Design to generate its panel dimensions.</td></tr>}
+          </tbody></table></div>
+        </div>
+        <p className="cut-note"><Ruler size={15} /> Verify panel estimates against your joinery, edge banding, hardware, cutouts, and site measurements before fabrication.</p>
+      </article>}
+    </main>
+    <footer className="status-bar"><div><span className="status-mark"></span> {project.items.length} objects <span className="status-divider"></span> {project.room.width} × {project.room.depth} mm</div><div><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span><Ruler size={14} /> Millimeters</div></footer>
+    {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
+    {dialog === 'projects' && <Modal title="My projects" onClose={() => setDialog(null)}>
+      <div className="project-list">{library.projects.map(entry => <button key={entry.id} onClick={() => openProject(entry)}><span className="project-list-icon"><Folder size={19} /></span><span><strong>{entry.name}</strong><small>{entry.items.length} objects</small></span>{entry.id === project.id ? <Check size={17} /> : <ArrowUpRight size={17} />}</button>)}</div>
+      <div className="project-file-actions">
+        <button className="button primary" onClick={() => { setName(''); setDialog('create'); }}><Plus size={17} /> New project</button>
+        <button className="button secondary" onClick={openProjectFile}><FolderOpen size={16} /> Open project file</button>
+        <button className="button secondary" onClick={() => saveOutput('project', `${slug}-project`, serializeProject(project))}><ArrowDownToLine size={16} /> Export current project</button>
+      </div>
+      {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
+    </Modal>}
+    {(dialog === 'create' || dialog === 'rename') && <Modal title={dialog === 'create' ? 'New project' : 'Rename project'} onClose={() => setDialog(null)}>
+      <form className="modal-form" onSubmit={event => {
+        event.preventDefault();
+        if (!name.trim()) return;
+        if (dialog === 'create') openProject(emptyProject(name.trim()), true);
+        else { updateProject({ ...project, name: name.trim() }); setDialog(null); }
+      }}><label>Project name<input value={name} required maxLength={70} autoFocus onChange={event => setName(event.target.value)} placeholder="e.g. Garden Apartment Kitchen" /></label><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setDialog('projects')}><ArrowLeft size={15} /> Projects</button><button type="submit" className="button primary">{dialog === 'create' ? 'Create project' : 'Save name'}</button></div></form>
+    </Modal>}
+    {dialog === 'render' && <Modal title="Render current view" onClose={() => setDialog(null)}>
+      <div className="modal-form"><label>Camera angle<select value={angle} onChange={event => setAngle(event.target.value)}><option>Current view</option><option>Interior</option></select></label><label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}><option>1200 × 750</option><option>1600 × 1000</option><option>2400 × 1500</option></select></label><label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Daylight</option><option>Soft evening</option></select></label><div className="modal-actions"><button className="button secondary" onClick={() => setDialog(null)}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div></div>
+    </Modal>}
+    {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
+      <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Pan', 'H'], ['Orbit', 'R'], ['Fit room', 'F'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">You can also right-drag to orbit and scroll to zoom.</p>
+    </Modal>}
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
