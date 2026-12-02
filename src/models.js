@@ -79,7 +79,9 @@ function quartz() {
     }
     const map = new T.CanvasTexture(canvas);
     map.colorSpace = T.SRGBColorSpace;
-    materials.set('quartz', new T.MeshStandardMaterial({ map, roughness: 0.36 }));
+    const material = new T.MeshStandardMaterial({ map, roughness: 0.36 });
+    material.userData.renderSurface = 'quartz';
+    materials.set('quartz', material);
   }
   return materials.get('quartz');
 }
@@ -118,6 +120,7 @@ export function buildModel(item) {
   const w = m(item.width), h = m(item.height), d = m(item.depth);
   const finish = finishById[item.finish];
   const body = finish.kind === 'wood' ? wood(finish.id) : standard(finish.color, 0.59);
+  if (finish.kind === 'paint') body.userData.renderSurface = 'satin';
   const gap = standard('#2a2b23');
   const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
@@ -241,7 +244,11 @@ export function buildModel(item) {
 }
 
 function floorMaterial(width, depth, flooring) {
-  if (flooring === 'stone') return standard('#b7b1a3', 0.86);
+  if (flooring === 'stone') {
+    const material = standard('#b7b1a3', 0.86);
+    material.userData.renderSurface = 'stoneFloor';
+    return material;
+  }
   const map = grain('#c9ab83', '#7c5b36', true).clone();
   map.repeat.set(width / 1.45, depth / 2.3);
   map.needsUpdate = true;
@@ -321,7 +328,11 @@ export function buildRoom(room, staged) {
   const decor = new T.Group();
   decor.name = 'staging';
   group.add(decor);
-  const tile = ['#cfc5af', '#d5cbb6', '#d8cdb8', '#dbcfba', '#c4baa5', '#d3c8b3'].map(color => standard(color, 0.44));
+  const tile = ['#cfc5af', '#d5cbb6', '#d8cdb8', '#dbcfba', '#c4baa5', '#d3c8b3'].map(color => {
+    const material = standard(color, 0.44);
+    material.userData.renderSurface = 'ceramic';
+    return material;
+  });
   const backsplashHeight = opening ? opening.y - opening.height / 2 - 0.90 : h - 0.90;
   const rows = Math.max(0, Math.min(6, Math.floor(backsplashHeight / 0.108)));
   if (rows) box(backWall, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
@@ -342,6 +353,7 @@ export function buildRoom(room, staged) {
     const { x: windowX, y: windowY, width: windowW, height: windowH } = opening;
     const landscape = new T.MeshBasicMaterial({ map: landscapeTexture() });
     const view = new T.Mesh(new T.PlaneGeometry(windowW + 0.42, windowH + 0.35), landscape);
+    view.name = 'window-view';
     view.position.set(windowX, windowY, back - 0.155);
     backWall.add(view);
     for (const s of [-1, 1]) {
@@ -364,7 +376,7 @@ export function buildRoom(room, staged) {
       tube(fixture, [[x, h, -0.065], [x, h - 0.45, -0.065]], 0.008, brass);
       const shade = radial(fixture, 0.065, 0.233, 0.155, x, h - 0.50, -0.065, standard('#a9845d', 0.86), 48);
       shade.castShadow = false;
-      radial(fixture, 0.218, 0.215, 0.012, x, h - 0.581, -0.065, standard('#e8d6af'), 48);
+      radial(fixture, 0.218, 0.215, 0.012, x, h - 0.581, -0.065, standard('#e8d6af'), 48).name = 'pendant-diffuser';
     }
   }
   const counterZ = back + 0.33;

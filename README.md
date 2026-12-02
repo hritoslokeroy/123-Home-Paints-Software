@@ -21,15 +21,15 @@ Projects save automatically on the computer. From **My projects**, choose **Expo
 
 ## CPU rendering
 
-The offline renderer uses up to two CPU workers for soft shadows, indirect light, and rough material reflections. It denoises the image before converting it to PNG. Choose **Daylight** or **Soft evening**, and use the progress dialog to cancel a render if needed.
+The offline renderer uses up to two CPU workers for soft shadows, indirect light, and material reflections. Select **Interior** for an eye-level image with straight verticals. **Architectural** lighting adds recessed ceiling lights where room height allows, warm cove lighting where cabinets leave enough clearance, and task lights under wall cabinets and shelves. **Daylight** and **Soft evening** are also available.
 
 | Preset | Default size | When to use it |
 | --- | --- | --- |
 | Draft | 640 × 400 | Check the camera angle and lighting on an older PC |
 | Balanced | 960 × 600 | Render a finished image on a slower processor |
-| High quality | 1600 × 1000 | Allow more time for extra samples and light bounces |
+| Photographic | 800 × 500 | Capture more bounced light, finer reflections, and softer highlights |
 
-Start with Draft on a third- or fourth-generation Core i3. Render time varies with the camera, resolution, geometry, and processor. The CPU renderer can generate a PNG even while the viewport is unavailable.
+Start with Draft on a third- or fourth-generation Core i3. Choose 640 × 400 in **Image resolution** to reduce Photographic render time, or pick a larger size and allow more time. Render time varies with the camera, resolution, geometry, and processor. The CPU renderer can generate a PNG while the viewport is unavailable. Use **Cancel render** to stop a render in progress.
 
 ## Build from source
 

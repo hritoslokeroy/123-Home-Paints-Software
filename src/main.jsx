@@ -192,7 +192,7 @@ function App() {
   const [shownRender, setShownRender] = useState(null);
   const [quality, setQuality] = useState('balanced');
   const [resolution, setResolution] = useState(renderPresets.balanced.resolution);
-  const [lighting, setLighting] = useState('Daylight');
+  const [lighting, setLighting] = useState('Architectural');
   const [angle, setAngle] = useState('Current view');
   const [renderProgress, setRenderProgress] = useState(null);
   const [renderError, setRenderError] = useState('');
@@ -559,8 +559,10 @@ function App() {
           setResolution(renderPresets[preset].resolution);
         }}>{Object.entries(renderPresets).map(([id, preset]) => <option key={id} value={id}>{preset.label}</option>)}</select></label>
         <label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}>{resolutions.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Daylight</option><option>Soft evening</option></select></label>
-        <p className="render-hint">Draft is quickest on older PCs. CPU rendering uses up to two workers.</p>
+        <label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Architectural</option><option>Daylight</option><option>Soft evening</option></select></label>
+        <p className="render-hint">{lighting === 'Architectural'
+          ? 'Architectural lighting adds warm ceiling and under-cabinet light where there is space.'
+          : 'Draft is quickest on older PCs. CPU rendering uses up to two workers.'}</p>
         {renderError && <p role="alert" className="render-error">{renderError}</p>}
         <div className="modal-actions"><button className="button secondary" onClick={closeRenderDialog}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div>
       </div>}

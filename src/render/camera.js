@@ -4,10 +4,16 @@ import { perspectiveDirection, perspectiveFitDistance } from '../viewport-math.j
 export function prepareRenderCamera(room, width, height, angle, view, viewportCamera) {
   const aspect = width / height;
   let camera;
+  let verticalShift = 0;
   if (angle === 'Interior') {
-    camera = new T.PerspectiveCamera(55, aspect);
-    camera.position.set(room.width * 0.00043, Math.min(1.63, room.height * 0.00078), room.depth * 0.00045);
-    camera.lookAt(-room.width * 0.00012, 1.15, -room.depth * 0.00034);
+    camera = new T.PerspectiveCamera(57, aspect);
+    const eyeHeight = Math.min(1.63, room.height * 0.00078);
+    camera.position.set(room.width * 0.00040, eyeHeight, room.depth * 0.00045);
+    const targetX = -room.width * 0.00009, targetZ = -room.depth * 0.00034;
+    camera.lookAt(targetX, eyeHeight, targetZ);
+    // Shift the lens down to frame the counters without tilting the verticals.
+    verticalShift = (Math.min(1.31, room.height * 0.00053) - eyeHeight)
+      / Math.hypot(camera.position.x - targetX, camera.position.z - targetZ);
   } else if (viewportCamera) {
     camera = viewportCamera.clone();
     if (camera.isPerspectiveCamera) {
@@ -44,5 +50,6 @@ export function prepareRenderCamera(room, width, height, angle, view, viewportCa
     forward: matrix.slice(8, 11).map(value => -value),
     halfWidth: vertical * aspect,
     halfHeight: vertical,
+    verticalShift,
   };
 }

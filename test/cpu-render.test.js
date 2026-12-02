@@ -13,6 +13,8 @@ test('the render camera can be built without a WebGL viewport', () => {
   assert.ok(cutaway.eye[0] > defaultRoom.width / 2000);
   assert.equal(interior.plan, false);
   assert.ok(interior.eye[0] < defaultRoom.width / 2000);
+  assert.ok(Math.abs(interior.forward[1]) < 1e-8);
+  assert.ok(interior.verticalShift < 0);
   assert.equal(prepareRenderCamera(defaultRoom, 640, 400, 'Current view', '2D').plan, true);
 });
 
@@ -66,4 +68,18 @@ test('denoising keeps adjacent materials separate', () => {
   const guides = new Uint32Array([0, 1 << 15]);
   const original = encodePixels(values, guides, 2, 1, 1, 0);
   assert.deepEqual(encodePixels(values, guides, 2, 1, 1), original);
+});
+
+test('bright fixtures spread a little light to nearby pixels in a photographic image', () => {
+  const width = 24, height = 12, rightOfLight = 4 * (5 * width + 12);
+  const values = new Float32Array(width * height * 4);
+  const guides = new Uint32Array(width * height);
+  for (let y = 4; y < 8; y++) {
+    for (let x = 8; x < 12; x++) values.set([7, 5, 2, 1], (y * width + x) * 4);
+  }
+  const original = encodePixels(values.slice(), guides, width, height, 1, 0);
+  const photographic = encodePixels(values, guides, width, height, 1, 0, true);
+  assert.equal(original[rightOfLight], 0);
+  assert.ok(photographic[rightOfLight] > photographic[rightOfLight + 2]);
+  assert.equal(photographic[0], 0);
 });

@@ -44,8 +44,57 @@ function denoise(values, guides, width, height, passes) {
   }
 }
 
-export function encodePixels(values, guides, width, height, exposure, passes = 2) {
+function softenHighlights(values, width, height) {
+  const block = 4;
+  const columns = Math.ceil(width / block), rows = Math.ceil(height / block);
+  const highlights = new Float32Array(columns * rows * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const luma = values[at] * 0.2126 + values[at + 1] * 0.7152 + values[at + 2] * 0.0722;
+      if (luma < 1.35) continue;
+      const strength = 0.12 * (1 - 1.35 / luma) / (block * block);
+      const cell = (Math.floor(y / block) * columns + Math.floor(x / block)) * 3;
+      for (let channel = 0; channel < 3; channel++) highlights[cell + channel] += values[at + channel] * strength;
+    }
+  }
+
+  const blurred = new Float32Array(highlights.length);
+  const kernel = [1, 2, 1];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      const dest = (y * columns + x) * 3;
+      for (let dy = -1; dy <= 1; dy++) {
+        const sourceY = Math.max(0, Math.min(rows - 1, y + dy));
+        for (let dx = -1; dx <= 1; dx++) {
+          const sourceX = Math.max(0, Math.min(columns - 1, x + dx));
+          const source = (sourceY * columns + sourceX) * 3;
+          const weight = kernel[dy + 1] * kernel[dx + 1] / 16;
+          for (let channel = 0; channel < 3; channel++) blurred[dest + channel] += highlights[source + channel] * weight;
+        }
+      }
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    const fy = Math.max(0, y / block - 0.375);
+    const top = Math.floor(fy), bottom = Math.min(rows - 1, top + 1), v = fy - top;
+    for (let x = 0; x < width; x++) {
+      const fx = Math.max(0, x / block - 0.375);
+      const left = Math.floor(fx), right = Math.min(columns - 1, left + 1), u = fx - left;
+      const at = (y * width + x) * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        const a = blurred[(top * columns + left) * 3 + channel] * (1 - u) + blurred[(top * columns + right) * 3 + channel] * u;
+        const b = blurred[(bottom * columns + left) * 3 + channel] * (1 - u) + blurred[(bottom * columns + right) * 3 + channel] * u;
+        values[at + channel] += a * (1 - v) + b * v;
+      }
+    }
+  }
+}
+
+export function encodePixels(values, guides, width, height, exposure, passes = 2, glow = false) {
   if (passes) denoise(values, guides, width, height, passes);
+  if (glow) softenHighlights(values, width, height);
   const image = new Uint8ClampedArray(width * height * 4);
   const lookup = Uint8ClampedArray.from({ length: 4096 }, (_, i) => {
     const value = i / 256 * exposure;

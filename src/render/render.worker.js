@@ -8,7 +8,7 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.type === 'prepare') {
       settings = data.settings;
-      const scene = buildRenderScene(data.project, data.camera, settings.lighting);
+      const scene = await buildRenderScene(data.project, data.camera, settings.lighting);
       exposure = scene.lighting.exposure;
       trace = createTracer(scene, data.camera, settings);
       self.postMessage({ type: 'ready' });
@@ -19,7 +19,7 @@ self.onmessage = async ({ data }) => {
     } else if (data.type === 'finish') {
       trace = null;
       const { width, height, samples } = settings;
-      const pixels = encodePixels(data.values, data.guides, width, height, exposure, samples <= 9 ? 5 : 4);
+      const pixels = encodePixels(data.values, data.guides, width, height, exposure, 5, samples > 9);
       const canvas = new OffscreenCanvas(width, height);
       canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
       self.postMessage({ type: 'finished', png: await canvas.convertToBlob({ type: 'image/png' }) });

@@ -1,27 +1,36 @@
 import * as T from 'three';
 import { buildModel, buildRoom, disposeModel, renderGeometry, roomWindow } from '../models.js';
 import { wallIsVisible } from '../viewport-math.js';
+import { addArchitecturalFixtures, areaLight, litSurface } from './fixtures.js';
+import { surfaceDetails } from './materials.js';
+import gardenImage from './garden.webp?inline';
 
-function areaLight(center, across, along, normal, radiance) {
-  return { center, across, along, normal, radiance, area: 4 * Math.hypot(...across) * Math.hypot(...along) };
+async function gardenTexture() {
+  // Decode the bundled image in the worker without making a network request.
+  const bytes = Uint8Array.from(atob(gardenImage.slice(gardenImage.indexOf(',') + 1)), character => character.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
 }
 
-function sceneLighting(room, opening, inside, evening, plan) {
+function sceneLighting(room, opening, inside, evening, architectural) {
   const w = room.width / 1000, d = room.depth / 1000, h = room.height / 1000;
   const down = [0, -1, 0];
-  const mainHeight = inside ? h - 0.12 : h + 0.65;
+  const mainHeight = inside ? h - (architectural ? 0.17 : 0.12) : h + 0.65;
   const lights = [
     areaLight([w * 0.23, mainHeight, d * 0.27], [w * 0.32, 0, 0], [0, 0, d * 0.24], down,
-      evening ? [0.85, 0.64, 0.47] : [2.8, 2.60, 2.35]),
+      evening ? [0.85, 0.64, 0.47] : architectural ? [2.36, 2.24, 2.1] : [2.8, 2.60, 2.35]),
     areaLight([-w * 0.20, mainHeight - 0.08, -d * 0.22], [w * 0.24, 0, 0], [0, 0, d * 0.19], down,
       evening ? [0.47, 0.56, 0.82] : [1.08, 1.25, 1.58]),
   ];
   if (opening) {
-    lights.push(areaLight([opening.x, opening.y, opening.z + 0.007], [opening.width * 0.47, 0, 0],
-      [0, opening.height * 0.47, 0], [0, 0, 1], evening ? [0.75, 0.94, 1.5] : [7.4, 7.9, 8.7]));
-    if (evening && !plan) for (const x of [-0.40, 0.81]) {
-      lights.push(areaLight([x, h - 0.594, -0.065], [0.14, 0, 0], [0, 0, 0.14], down, [49, 30, 14]));
-    }
+    const window = areaLight([opening.x, opening.y, opening.z + 0.007], [opening.width * 0.47, 0, 0],
+      [0, opening.height * 0.47, 0], [0, 0, 1], evening ? [0.75, 0.94, 1.5] : [7.4, 7.9, 8.7]);
+    lights.push({ ...window, paired: true });
   }
   return {
     lights,
@@ -75,7 +84,11 @@ function packMeshes(group, evening) {
         color: material.color.toArray(),
         roughness: Math.max(0.19, material.roughness ?? 1),
         metalness: material.metalness ?? 0,
-        emission: material.isMeshBasicMaterial ? (evening ? 0.48 : 1.48) : 0,
+        emission: material.isMeshBasicMaterial ? (evening ? 0.48 : 1.48)
+          : material.userData.reflectedEmission ? material.emissiveIntensity : 0,
+        reflectedEmission: material.isMeshBasicMaterial ? (evening ? 1.12 : 6.1) : material.userData.reflectedEmission,
+        coveReceiver: material.userData.coveReceiver,
+        surface: surfaceDetails[material.userData.renderSurface],
         map: textures.get(map),
         studioFloor: Boolean(mesh.userData.studioFloor),
       });
@@ -105,8 +118,10 @@ function packMeshes(group, evening) {
   return { positions, normals, uv, triangles, materialIndices, materials };
 }
 
-export function buildRenderScene(project, camera, lighting) {
+export async function buildRenderScene(project, camera, lighting) {
   const { room, staged, items } = project;
+  const evening = lighting === 'Soft evening';
+  const architectural = lighting === 'Architectural' && !camera.plan;
   const studio = new T.Group();
   const shell = buildRoom(room, staged);
   const eye = { x: camera.eye[0], z: camera.eye[2] };
@@ -130,13 +145,38 @@ export function buildRenderScene(project, camera, lighting) {
     ceiling.position.y = room.height / 1000 + 0.03;
     studio.add(ceiling);
   }
-  studio.updateMatrixWorld(true);
-  const evening = lighting === 'Soft evening';
   try {
+    const windowView = shell.getObjectByName('window-view');
+    if (windowView?.parent.visible && !camera.plan) windowView.material.map = await gardenTexture();
+    const illumination = sceneLighting(room, roomWindow(room, staged), inside, evening, architectural);
+    if (architectural) {
+      const { lights, cove } = addArchitecturalFixtures(studio, project, inside, ceiling);
+      illumination.lights.push(...lights);
+      illumination.cove = cove;
+    }
+    if ((architectural || evening) && !camera.plan) {
+      const diffusers = shell.getObjectsByProperty('name', 'pendant-diffuser');
+      if (diffusers.length) {
+        const color = evening ? [49, 30, 14] : [15, 10.2, 5.2];
+        const material = litSurface(color, evening ? 5 : 3.1);
+        for (const diffuser of diffusers) {
+          diffuser.material = material;
+          const { x, y, z } = diffuser.position;
+          const light = areaLight([x, y - 0.0064, z], [0.144, 0, 0], [0, 0, 0.144], [0, -1, 0], color);
+          illumination.lights.push({ ...light, paired: true });
+        }
+      }
+    }
+    studio.updateMatrixWorld(true);
     const packed = packMeshes(studio, evening);
-    return { ...packed, lighting: sceneLighting(room, roomWindow(room, staged), inside, evening, camera.plan) };
+    return { ...packed, lighting: illumination };
   } finally {
     disposeModel(studio);
+    const fixtures = new Set();
+    studio.traverse(mesh => {
+      if (mesh.material?.userData.renderFixture) fixtures.add(mesh.material);
+    });
+    for (const material of fixtures) material.dispose();
     ground.material.dispose();
     ceiling?.material.dispose();
   }
