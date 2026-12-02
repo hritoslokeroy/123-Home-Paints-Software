@@ -6,8 +6,6 @@ files:
   - desktop/*.cjs
   - dist/**/*
   - package.json
-toolsets:
-  nsis: 1.2.1
 win:
   target: nsis
   icon: desktop/icon.ico
