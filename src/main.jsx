@@ -2,15 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Crosshair, DoorClosed, DoorOpen, Folder, Hand, Image, Layers3, Maximize, Minus,
-  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
+  CircleHelp, ClipboardList, Copy, Crosshair, Folder, Hand, Image, Layers3, Maximize, Minus,
+  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Settings2, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
-import { cabinetParts, drawerRatioLimit, hasCabinetParts, partOffset, partOffsetLimit } from './cabinet-parts';
-import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
+import { cabinetParts, changeCabinetPart, hasCabinetParts } from './cabinet-parts';
+import { catalogById, cutCsv, cutParts, emptyProject, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
-import { ColorField, FinishSelect, NumberField } from './EditorFields';
+import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields } from './EditorFields';
+import { CabinetMaker } from './CabinetMaker';
+import { copyCabinetForEditing, instantiateModel, isCabinetTemplate, libraryModels, loadModelLibrary, modelLibraryKey } from './model-library';
+import { ModelLibrary } from './ModelLibrary';
+import { ModelSettings } from './ModelSettings';
 import { Projects } from './Projects';
 import { RoomStructureControls } from './RoomStructureControls';
 import { RoomWindowControls } from './RoomWindowControls';
@@ -21,8 +25,7 @@ import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
 import { deleteRender, loadRenders, storeRender } from './render-storage';
 import {
-  canFitCountertop, countertopMaterials, countertopOverhangLimit, countertopSettings, defaultWallColor,
-  floorMaterials, maxCountertopThickness, sinkEnabled, wallTileLayouts, wallTileSettings, wallTileTextures,
+  defaultWallColor, floorMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
 } from './surface-options';
 import { normalizeRotation } from './viewport-math';
 import './style.css';
@@ -35,8 +38,6 @@ const outputTypes = {
   csv: ['csv', 'text/csv;charset=utf-8'],
   png: ['png', 'image/png'],
 };
-const categories = ['All', 'Base', 'Wall', 'Tall', 'Appliances', 'Furniture'];
-const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
 const workspaceTabs = [['Design', 'Kitchen & Furniture', Box], ['Renders', 'Renders', Image], ['Cut list', 'Cut list', ClipboardList]];
 const navigationTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
 const roomTools = [['structure', Move, 'Move room elements (M)'], ...navigationTools];
@@ -50,10 +51,6 @@ function loadProjects() {
   } catch { /* A fresh project is available if storage is unavailable. */ }
   const initial = sampleProject();
   return { active: initial.id, projects: [initial] };
-}
-
-function IconButton({ icon: Icon, label, size = 18, className = '', ...props }) {
-  return <button type="button" title={label} aria-label={label} className={`icon-button ${className}`} {...props}><Icon size={size} strokeWidth={1.8} /></button>;
 }
 
 function download(url, filename) {
@@ -73,107 +70,6 @@ function downloadOutput(kind, basename, content) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   download(url, file);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function Catalog({ onAdd, thumbnails }) {
-  const [category, setCategory] = useState('All');
-  const [baseSection, setBaseSection] = useState('SEMI');
-  const [query, setQuery] = useState('');
-  const search = query.trim().toLowerCase();
-  const filtered = catalog.filter(item => (category === 'All' || item.category === category)
-    && (category !== 'Base' || (item.baseSection ?? 'FULL') === baseSection) && item.name.toLowerCase().includes(search));
-  return <aside className="catalog panel">
-    <div className="panel-heading"><div className="panel-title"><Layers3 size={18} /> <h2>Model library</h2></div></div>
-    <div className="library-controls">
-      <label className="search"><Search size={16} /><input aria-label="Search models" placeholder="Search models…" value={query} onChange={event => setQuery(event.target.value)} />{query && <IconButton icon={X} label="Clear search" size={14} onClick={() => setQuery('')} />}</label>
-      <div className="categories" aria-label="Model categories">{categories.map(label => <button key={label} className={category === label ? 'active' : ''} aria-pressed={category === label} onClick={() => setCategory(label)}>{label === 'Base' ? 'Base cabinets' : label}</button>)}</div>
-      {category === 'Base' && <div className="base-sections" role="group" aria-label="Base cabinet sections">
-        {['SEMI', 'FULL'].map(section => <button type="button" key={section} aria-pressed={baseSection === section} onClick={() => setBaseSection(section)}>{section}</button>)}
-      </div>}
-    </div>
-    <div className="catalog-scroll">
-      <div className="catalog-label"><span>{category === 'All' ? 'All models' : category === 'Base' ? 'Base cabinets' : category}</span><span>{filtered.length} models</span></div>
-      <div className="model-grid">
-        {filtered.map(item => {
-          const section = category === 'All' ? item.baseSection : undefined;
-          return <button key={item.id} className={`model-card${item.baseSection ? ' base-model' : ''}`} onClick={() => onAdd(item.id)}
-            aria-label={`Add ${item.name}${section ? ` (${section})` : ''}`}>
-            <span className="model-image">{thumbnails[item.id] ? <img src={thumbnails[item.id]} alt="" /> : <Box size={29} strokeWidth={1} />}<span className="model-add"><Plus size={13} /></span></span>
-            <span className="model-name">{item.name}</span>
-            <span className="model-size">{item.size[0]} × {item.size[2]} mm{section && ` · ${section}`}</span>
-          </button>;
-        })}
-      </div>
-      {!filtered.length && <p className="empty-library">No models match your search.</p>}
-    </div>
-    <div className="library-foot"><Box size={14} /> Click a model to add it to your room</div>
-  </aside>;
-}
-
-function CabinetPartEditor({ item, components, selected, select, update, remove }) {
-  const offset = selected && partOffset(item, selected.id);
-  return <section className="inspect-section part-editor">
-    <h3>Cabinet parts</h3>
-    <select className="select-input" aria-label="Cabinet part" value={selected?.id ?? ''} onChange={event => select(event.target.value || null)}>
-      <option value="">{components.length ? 'Select a part' : 'All parts deleted'}</option>
-      {components.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}
-    </select>
-    {selected ? <div className="part-placement" key={selected.id}>
-      <p>Offsets from the part’s default position, along its parent’s axes.</p>
-      <div className="dimension-grid">{['x', 'y', 'z'].map(axis => <NumberField key={axis} label={`${axis.toUpperCase()} offset`} value={offset[axis]}
-        min={-partOffsetLimit} max={partOffsetLimit} onChange={value => update(item.id, selected.id, { [axis]: value })} />)}</div>
-      <button className="button secondary" type="button" onClick={remove}><Trash2 size={15} /> Delete part</button>
-    </div> : components.length > 0 && <p>Click a part in the viewport or choose it here.</p>}
-  </section>;
-}
-
-function restoreCabinetParts(item, ids) {
-  const deleted = ids.filter(id => item.partEdits?.[id]?.deleted);
-  if (!deleted.length) return {};
-  const partEdits = { ...item.partEdits };
-  for (const id of deleted) {
-    const { deleted: _, ...offset } = partEdits[id];
-    if (Object.keys(offset).length) partEdits[id] = offset;
-    else delete partEdits[id];
-  }
-  return { partEdits };
-}
-
-function CountertopControls({ item, components, updateItem }) {
-  const countertop = countertopSettings(item);
-  const hasTop = components.some(part => part.id === 'countertop');
-  const withSink = hasTop && sinkEnabled(item);
-  const updateTop = changes => updateItem(item.id, { countertop: { ...countertop, ...changes } });
-
-  function addGranite() {
-    const material = countertop.material === 'quartz' ? 'black-granite' : countertop.material;
-    updateItem(item.id, { countertop: { ...countertop, material }, ...restoreCabinetParts(item, ['countertop']) });
-  }
-
-  function toggleSink() {
-    if (withSink) {
-      updateItem(item.id, { sink: false });
-    } else {
-      const top = hasTop ? {} : { countertop };
-      updateItem(item.id, { ...top, sink: true, ...restoreCabinetParts(item, ['countertop', 'sink-bowl', 'faucet']) });
-    }
-  }
-
-  return <section className="inspect-section">
-    <h3>Countertop and sink</h3>
-    <div className="surface-actions">
-      {(!hasTop || countertop.material === 'quartz') && <button className="button secondary" type="button" onClick={addGranite}><Plus size={14} /> Add granite</button>}
-      <button className="button secondary" type="button" onClick={toggleSink}>{withSink ? 'Remove sink' : 'Add sink'}</button>
-    </div>
-    {hasTop && <>
-      <FinishSelect label="Countertop material" options={countertopMaterials} value={countertop.material} onChange={material => updateTop({ material })} />
-      <div className="dimension-grid placement">
-        <NumberField label="Left overhang" value={countertop.left} min={0} max={countertopOverhangLimit} onChange={left => updateTop({ left })} />
-        <NumberField label="Right overhang" value={countertop.right} min={0} max={countertopOverhangLimit} onChange={right => updateTop({ right })} />
-        <NumberField label="Slab thickness" value={countertop.thickness} min={12} max={maxCountertopThickness(item)} onChange={thickness => updateTop({ thickness })} />
-      </div>
-    </>}
-  </section>;
 }
 
 function RoomFinishes({ room, staged, updateRoom }) {
@@ -225,58 +121,14 @@ function RoomSetup({ project, updateRoom, selection, onSelect }) {
 
 function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
-  const template = catalogById[item?.type];
-  const ratios = item?.drawerRatios ?? template?.drawerRatios;
-  const focusLabel = hasCabinetParts(template) ? 'Focus cabinet' : 'Focus selected object';
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
     <div className="inspect-tabs">
       {['Object', 'Room'].map(tab => <button className={mode === tab ? 'active' : ''} key={tab} aria-pressed={mode === tab} onClick={() => setMode(tab)}>{tab}</button>)}
     </div>
     <div className="inspect-scroll">
-      {mode === 'Object' && item && <>
-        <div className="selected-object">
-          <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
-          <div><strong>{item.name}</strong><span>{template.appliance ? 'Appliance' : template.furniture ? 'Furniture' : 'Cabinet module'}</span></div>
-          <IconButton icon={Crosshair} label={focusLabel} title={focusLabel + ' (F)'} aria-keyshortcuts="F" size={15}
-            onClick={focusSelection} className="selected-indicator" />
-        </div>
-        {hasCabinetParts(template) && <div className="cabinet-actions">
-          {(item.open || cabinet.components.some(part => part.openable)) && <button className="button secondary" type="button" aria-pressed={Boolean(item.open)} onClick={cabinet.toggleOpen}>
-            {item.open ? <DoorClosed size={16} /> : <DoorOpen size={16} />}{item.open ? 'Close cabinet' : 'Open cabinet'}
-          </button>}
-          <button className={`button ${cabinet.editing ? 'primary' : 'secondary'}`} type="button" onClick={cabinet.toggleEditing}>
-            <Layers3 size={15} /> {cabinet.editing ? 'Done editing' : 'Edit parts'}
-          </button>
-        </div>}
-        {canFitCountertop(template) && (!cabinet.editing || cabinet.selected?.id === 'countertop')
-          && <CountertopControls item={item} components={cabinet.components} updateItem={updateItem} />}
-        {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
-          select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
-          <section className="inspect-section">
-            <h3>Dimensions <span>mm</span></h3>
-            <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]}
-              min={field === 'height' ? (template.minHeight ?? (item.type === 'drawer' ? 450 : 220)) : field === 'depth' ? (template.minDepth ?? 180) : 180}
-              max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
-          </section>
-          {template.reversibleHinge && <section className="inspect-section">
-            <FinishSelect label="Door hinge" options={{ left: { name: 'Left' }, right: { name: 'Right' } }}
-              value={item.hingeSide ?? 'left'} onChange={hingeSide => updateItem(item.id, { hingeSide })} />
-          </section>}
-          {ratios && <section className="inspect-section">
-            <h3>Drawer front proportions</h3>
-            <div className="dimension-grid">
-              {ratios.map((ratio, index) => <NumberField key={index} label={`${index === 0 ? 'Top' : index === ratios.length - 1 ? 'Bottom' : 'Middle'} (${'XYZ'[index]})`}
-                value={ratio} min={1} max={drawerRatioLimit} unit="" onChange={value => updateItem(item.id, {
-                  drawerRatios: ratios.map((entry, position) => position === index ? value : entry),
-                })} />)}
-            </div>
-          </section>}
-          <section className="inspect-section finish-section">
-            <h3>Finish</h3>
-            <p className="finish-name">{finishById[item.finish].name}</p>
-            <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
-          </section>
+      {mode === 'Object' && item && <ModelSettings item={item} thumbnails={thumbnails} focusSelection={focusSelection}
+        updateItem={updateItem} cabinet={cabinet} remove={remove}>
           <section className="inspect-section">
             <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
             <div className="dimension-grid placement">
@@ -288,11 +140,9 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
               {[['rotationX', 'X rotation'], ['rotation', 'Y rotation'], ['rotationZ', 'Z rotation']].map(([field, label]) =>
                 <NumberField key={field} label={label} value={item[field] ?? 0} unit="°" onChange={value => updateItem(item.id, { [field]: value })} />)}
             </div>
-            {!template.appliance && !template.furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
           </section>
           <div className="inspect-actions"><button className="button secondary" title="Duplicate (Ctrl+C)" aria-keyshortcuts="Control+C Meta+C" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
-        </>}
-      </>}
+      </ModelSettings>}
       {mode === 'Object' && !item && <div className="inspector-empty"><Box size={25} /><h3>No object selected</h3><p>Choose a model in the viewport or from the objects below.</p></div>}
       {mode === 'Object' && <section className="inspect-section object-list">
         <h3>Scene objects <span>{project.items.length}</span></h3>
@@ -308,18 +158,6 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
       </>}
     </div>
   </aside>;
-}
-
-function Modal({ title, onClose, children, wide = false }) {
-  const dialog = useRef(null);
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''}`} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="modal-inner"><div className="modal-title"><h2>{title}</h2><IconButton icon={X} label="Close dialog" onClick={onClose} /></div>{children}</div>
-  </dialog>;
 }
 
 function App() {
@@ -354,6 +192,11 @@ function App() {
   const [renderError, setRenderError] = useState('');
   const [notice, setNotice] = useState('');
   const [cutFilter, setCutFilter] = useState('all');
+  const [modelLibrary, setModelLibrary] = useState(loadModelLibrary);
+  const modelLibraryRef = useRef(modelLibrary);
+  const [catalogLocation, setCatalogLocation] = useState(null);
+  const [maker, setMaker] = useState(null);
+  const makerDraft = useRef(null);
   const viewport = useRef(null);
   const activeRender = useRef(null);
   const projectFileInput = useRef(null);
@@ -370,15 +213,25 @@ function App() {
   const projectRenders = renders.filter(render => render.project === project.id);
   const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
   const slug = fileSlug(project.name);
+  const { availableModels, removedModels } = useMemo(() => {
+    const removed = new Set(modelLibrary.removed);
+    const all = libraryModels(modelLibrary);
+    return { availableModels: all.filter(entry => !removed.has(entry.id)), removedModels: all.filter(entry => removed.has(entry.id)) };
+  }, [modelLibrary]);
 
   useEffect(() => {
-    if (!kitchen || Object.keys(thumbnails).length) return;
+    if (!kitchen) return;
+    const missing = availableModels.filter(entry => !thumbnails[entry.id]);
+    if (!missing.length) return;
     const timer = setTimeout(() => {
-      try { setThumbnails(createThumbnails()); }
+      try {
+        const previews = createThumbnails(missing);
+        setThumbnails(existing => ({ ...existing, ...previews }));
+      }
       catch { /* The catalog keeps its icons when WebGL is unavailable. */ }
     }, 100);
     return () => clearTimeout(timer);
-  }, [kitchen, thumbnails]);
+  }, [kitchen, availableModels, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
 
   useEffect(() => {
@@ -414,6 +267,41 @@ function App() {
     clearTimeout(noticeTimer.current);
     setNotice(message);
     noticeTimer.current = setTimeout(() => setNotice(''), 2600);
+  }
+
+  function persistLibrary(next) {
+    try { localStorage.setItem(modelLibraryKey, JSON.stringify(next)); }
+    catch { return false; }
+    modelLibraryRef.current = next;
+    setModelLibrary(next);
+    return true;
+  }
+
+  function setModelRemoved(entry, removed) {
+    const state = modelLibraryRef.current;
+    const ids = new Set(state.removed);
+    if (removed) ids.add(entry.id);
+    else ids.delete(entry.id);
+    if (persistLibrary({ ...state, removed: [...ids] })) notify(`${entry.name} ${removed ? 'removed from' : 'restored to'} the model library.`);
+    else notify('The model library could not be saved on this computer.');
+  }
+
+  function makeCabinet() {
+    const source = catalogById[item?.type];
+    const present = hasCabinetParts(source)
+      ? { item: copyCabinetForEditing(item), category: source.category, baseSection: source.baseSection ?? 'FULL' }
+      : null;
+    setMaker(makerDraft.current ?? { present, past: [], future: [] });
+  }
+
+  function saveCabinet(preset) {
+    const state = modelLibraryRef.current;
+    if (!persistLibrary({ ...state, custom: [preset, ...state.custom] })) return false;
+    setCatalogLocation({ category: preset.category, baseSection: preset.baseSection });
+    makerDraft.current = null;
+    setMaker(null);
+    notify(`${preset.item.name} saved to the model library.`);
+    return true;
   }
 
   function updateProject(next, track = true) {
@@ -538,11 +426,10 @@ function App() {
     viewport.current?.focus();
   }
 
-  function add(type) {
+  function add(entry) {
     const current = projectRef.current;
-    const model = catalogById[type];
-    const across = type === 'island' ? 0 : Math.min(current.room.width / 2 - model.size[0] / 2, 1650);
-    const modelItem = makeItem(type, { x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - model.size[2] / 2, 1180)) });
+    const across = (entry.item?.type ?? entry.id) === 'island' ? 0 : Math.min(current.room.width / 2 - entry.size[0] / 2, 1650);
+    const modelItem = instantiateModel(entry, { x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - entry.size[2] / 2, 1180)) });
     updateProject({ ...current, items: [...current.items, modelItem] });
     select(modelItem.id);
     setTool('move');
@@ -559,10 +446,8 @@ function App() {
   function updateCabinetPart(itemId, partId, changes) {
     const original = projectRef.current.items.find(entry => entry.id === itemId);
     if (!original) return;
-    const previous = original.partEdits?.[partId];
-    const values = { ...partOffset(original, partId), deleted: Boolean(previous?.deleted) };
-    if (values.deleted || Object.entries(changes).every(([field, value]) => values[field] === value)) return;
-    updateItem(itemId, { partEdits: { ...original.partEdits, [partId]: { ...previous, ...changes } } });
+    const update = changeCabinetPart(original, partId, changes);
+    if (update) updateItem(itemId, update);
   }
 
   function rotateSelection() {
@@ -719,7 +604,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (maker || projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       if (command && key === 's') { event.preventDefault(); save(); return; }
@@ -763,6 +648,9 @@ function App() {
     return () => window.removeEventListener('keydown', shortcuts);
   });
 
+  if (maker) return <CabinetMaker initial={maker} models={availableModels.filter(isCabinetTemplate)} thumbnails={thumbnails} snap={snap}
+    onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
+
   return <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : ''}`}>
     <header className="topbar">
       <button className="brand" onClick={() => setSection('Projects')} title="My projects">
@@ -778,6 +666,7 @@ function App() {
         <div className="header-actions">
           <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
           <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
+          {section === 'Design' && <button type="button" className="button secondary make-cabinet-button" onClick={makeCabinet}><Plus size={17} /> Make a Cabinet</button>}
           {roomSetup
             ? <button className="button primary kitchen-entry" onClick={enterKitchen}><Box size={17} /> Kitchen &amp; Furniture <ChevronRight size={16} /></button>
             : <button className="button primary" onClick={openRenderDialog}><Camera size={17} /> Render</button>}
@@ -795,7 +684,8 @@ function App() {
     </nav>}
     <main className={roomSetup || section === 'Design' ? 'editor' : 'workspace-page'}>
       <div className={roomSetup ? 'design-layout room-layout' : section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
-        {kitchen && <Catalog onAdd={add} thumbnails={thumbnails} />}
+        {kitchen && <ModelLibrary models={availableModels} thumbnails={thumbnails} location={catalogLocation} onChoose={add}
+          removed={removedModels} onRemove={entry => setModelRemoved(entry, true)} onRestore={entry => setModelRemoved(entry, false)} />}
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
             view={view} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={setRoomSelection} onRoomTransform={moveRoomElement}

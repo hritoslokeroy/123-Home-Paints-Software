@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { catalog, makeItem } from './design';
+import { instantiateModel } from './model-library';
 import { buildModel, buildRoom, disposeModel } from './models';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
@@ -54,7 +54,7 @@ function rendererOptions(renderer) {
   renderer.toneMappingExposure = 0.98;
 }
 
-export function createThumbnails() {
+export function createThumbnails(entries) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   rendererOptions(renderer);
   renderer.setSize(200, 156, false);
@@ -62,16 +62,18 @@ export function createThumbnails() {
   lightRig(scene, false);
   const camera = new T.OrthographicCamera(-1, 1, 0.78, -0.78, 0.01, 25);
   try {
-    return Object.fromEntries(catalog.map(template => {
-      const item = makeItem(template.id, { elevation: 0, open: Boolean(template.baseSection) });
+    return Object.fromEntries(entries.map(entry => {
+      const item = instantiateModel(entry, { elevation: 0, open: Boolean(entry.baseSection) });
       const model = buildModel(item);
       scene.add(model);
       const center = new T.Vector3(0, item.height / 2000, 0);
       const size = new T.Vector3(item.width, item.height, item.depth).multiplyScalar(0.001);
-      if (item.open) {
+      if (item.open || entry.item) {
         const bounds = new T.Box3().setFromObject(model);
-        bounds.getCenter(center);
-        bounds.getSize(size);
+        if (!bounds.isEmpty()) {
+          bounds.getCenter(center);
+          bounds.getSize(size);
+        }
       }
       const span = Math.max(size.x * 1.15, size.y * 1.2, size.z * 1.05);
       camera.zoom = 1.35 / span;
@@ -82,7 +84,7 @@ export function createThumbnails() {
       const url = renderer.domElement.toDataURL('image/png');
       scene.remove(model);
       disposeModel(model);
-      return [template.id, url];
+      return [entry.id, url];
     }));
   } finally {
     renderer.dispose();
@@ -107,7 +109,7 @@ export const Viewport = forwardRef(function Viewport({
     focus() { graphics.current?.renderer.domElement.focus({ preventScroll: true }); },
     zoom(factor) { graphics.current?.zoom(factor); },
     reset() { graphics.current?.frame(); },
-    frameSelection() { graphics.current?.frameSelection(); },
+    frameSelection(angled = false) { graphics.current?.frameSelection(angled); },
     getCamera() { return graphics.current?.camera; },
     cancelInteraction() { graphics.current?.cancelInteraction(); },
   }), []);
@@ -278,7 +280,7 @@ export const Viewport = forwardRef(function Viewport({
     }
     function reportZoom() {
       const ratio = g.camera.isPerspectiveCamera ? fittedDistance / controls.getDistance() : g.camera.zoom;
-      if (ratio > 0) props.current.onZoom(Math.round(ratio * 100));
+      if (ratio > 0) props.current.onZoom?.(Math.round(ratio * 100));
     }
     function fit() {
       const { clientWidth: width, clientHeight: height } = host;
@@ -363,7 +365,7 @@ export const Viewport = forwardRef(function Viewport({
       controls.enableDamping = true;
       reportZoom();
     }
-    function frameSelection() {
+    function frameSelection(angled = false) {
       const model = itemModels.get(props.current.selected)?.model;
       if (!model) {
         frame();
@@ -379,8 +381,9 @@ export const Viewport = forwardRef(function Viewport({
       if (camera.isPerspectiveCamera) {
         controls.target.copy(model.localToWorld(center));
         const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
-        const distance = Math.max(size.x / camera.aspect, size.y) * 0.66 / halfAngle + size.z * 0.46;
-        const direction = new T.Vector3(0.11, 0.15, 1).applyAxisAngle(new T.Vector3(0, 1, 0), model.rotation.y).normalize();
+        const distance = Math.max(size.x / camera.aspect, size.y) * 0.66 / halfAngle + size.z * 0.46 + (angled ? size.x * 0.26 : 0);
+        const direction = (angled ? new T.Vector3(0.66, 0.38, 1) : new T.Vector3(0.11, 0.15, 1))
+          .applyAxisAngle(new T.Vector3(0, 1, 0), model.rotation.y).normalize();
         camera.position.copy(controls.target).addScaledVector(direction, T.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance));
       } else {
         controls.target.set(center.x, 0, center.z);

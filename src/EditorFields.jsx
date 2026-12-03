@@ -1,4 +1,25 @@
+import { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import { normalizeRotation } from './viewport-math.js';
+
+export const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
+
+export function IconButton({ icon: Icon, label, size = 18, className = '', ...props }) {
+  return <button type="button" title={label} aria-label={label} className={`icon-button ${className}`} {...props}><Icon size={size} strokeWidth={1.8} /></button>;
+}
+
+export function Modal({ title, onClose, children, wide = false }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''}`} onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="modal-inner"><div className="modal-title"><h2>{title}</h2><IconButton icon={X} label="Close dialog" onClick={onClose} /></div>{children}</div>
+  </dialog>;
+}
 
 export function NumberField({ label, value, onChange, min, max, unit = 'mm' }) {
   const angle = unit === '°';

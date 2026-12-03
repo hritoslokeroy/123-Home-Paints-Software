@@ -60,6 +60,8 @@ h1, h2, h3, p { margin: 0; }
 .hidden-layout { position: fixed; visibility: hidden; pointer-events: none; width: 100%; height: calc(100dvh - 157px); inset: 121px 0 auto; }
 .panel { background: var(--surface); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .catalog { border-right: 1px solid #dedbd1; }
+.catalog > .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 58px; }
+.catalog > .panel-heading .icon-button { width: 27px; height: 27px; }
 .inspector { border-left: 1px solid #dedbd1; }
 .panel-heading { padding: 21px 17px 16px; }
 .panel-title { display: flex; gap: 9px; align-items: center; color: #666756; }
@@ -81,18 +83,30 @@ h1, h2, h3, p { margin: 0; }
 .catalog-label { display: flex; justify-content: space-between; align-items: center; font-weight: 750; font-size: 11.5px; margin: 15px 1px 10px; }
 .catalog-label span + span { color: #8d877a; font-size: 10px; font-weight: 600; }
 .model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.model-card-container { position: relative; display: flex; min-width: 0; }
+.model-card-container > .model-card { flex: 1; }
 .model-card { text-align: left; display: block; background: #fffdf9; border: 1px solid #e9e3d8; border-radius: 8px; padding: 0 0 8px; overflow: hidden; min-width: 0; }
 .model-card:hover { border-color: #c88e70; box-shadow: 0 2px 7px #99725323; }
 .model-image { height: 75px; position: relative; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #f4efe5, #eee8dc); color: #a0907e; border-bottom: 1px solid #efebe3; }
 .model-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(3px 5px 3px #55473736); }
 .model-add { position: absolute; top: 5px; right: 5px; width: 19px; height: 19px; display: grid; place-items: center; border: 1px solid #e4dacc; border-radius: 4px; color: #9a654b; background: #fffaf2e8; }
 .model-card:hover .model-add { background: var(--accent); border-color: var(--accent); color: white; }
+.library-remove { position: absolute; top: 5px; left: 5px; width: 23px; height: 23px; border: 1px solid #e4dacc; border-radius: 4px; background: #fffaf2f4; color: #856256; opacity: 0; }
+.model-card-container:hover .library-remove, .model-card-container:focus-within .library-remove { opacity: 1; }
+@media (hover: none) { .library-remove { opacity: 1; } }
 .model-name, .model-size { display: block; padding: 0 7px; }
 .model-name { color: #39372d; margin-top: 7px; font-size: 10.7px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .base-model .model-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; min-height: 2.5em; }
 .model-size { margin-top: 2px; color: #8d8677; font-size: 9.5px; white-space: nowrap; }
 .library-foot { display: flex; align-items: center; justify-content: center; gap: 7px; color: #827c6d; padding: 11px 6px; font-size: 10.5px; border-top: 1px solid var(--line); background: #faf8f3; }
 .empty-library { font-size: 12px; color: var(--muted); padding: 14px 0; }
+.removed-models { list-style: none; margin: 0; padding: 0; }
+.removed-models li { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.removed-models li span { min-width: 0; overflow-wrap: anywhere; }
+.removed-models small { display: block; color: var(--muted); font-size: 10px; margin-top: 3px; }
+.removed-models .button { min-height: 27px; padding: 0 7px; font-size: 11px; }
+.cabinet-maker .topbar h1 { font-family: "Manrope Variable", sans-serif; font-size: clamp(14px, 1.8vw, 22px); font-weight: 850; letter-spacing: -0.035em; white-space: nowrap; }
+.maker-empty { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: max-content; max-width: 75%; padding: 12px 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; text-align: center; pointer-events: none; }
 .viewport { min-width: 0; min-height: 0; position: relative; isolation: isolate; overflow: hidden; background-color: #ebe8e0; background-image: radial-gradient(ellipse at 52% 40%, #f7f3eab0 12%, #ede8dd00 69%, #cbc3b31c 100%), radial-gradient(#a3a09260 0.68px, transparent 0.68px); background-size: auto, 19px 19px; }
 .scene-canvas { position: absolute; inset: 0; }
 .scene-canvas canvas { width: 100%; height: 100%; display: block; touch-action: none; }

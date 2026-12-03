@@ -12,6 +12,13 @@ export function partOffset(item, id) {
   return { x, y, z };
 }
 
+export function changeCabinetPart(item, id, changes) {
+  const previous = item.partEdits?.[id];
+  const values = { ...partOffset(item, id), deleted: Boolean(previous?.deleted) };
+  if (values.deleted || Object.entries(changes).every(([field, value]) => values[field] === value)) return null;
+  return { partEdits: { ...item.partEdits, [id]: { ...previous, ...changes } } };
+}
+
 // Positions and dimensions are in millimeters, relative to the parent part or cabinet.
 export function cabinetParts(item, template) {
   if (!hasCabinetParts(template)) return [];

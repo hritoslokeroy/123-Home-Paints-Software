@@ -142,6 +142,48 @@ function readPartEdits(edits) {
   }));
 }
 
+export function parseProjectItem(item) {
+  if (!isRecord(item)) throw new Error('The project contains an invalid model.');
+  const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
+  const template = isOption(catalogById, type) ? catalogById[type] : null;
+  if (!isId(id) || !isName(name) || !template || !isOption(finishById, finish) || !between(width, 150, 5000) ||
+      !between(height, template.minHeight ?? 160, 3500) || !between(depth, template.minDepth ?? 150, 5000) ||
+      !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
+      !between(elevation, 0, 5000) || !between(rotation, 0, 359) || !between(thickness, 9, 30) ||
+      (decorated !== undefined && typeof decorated !== 'boolean')) {
+    throw new Error('The project contains an invalid model, dimension, or finish.');
+  }
+  const result = { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness };
+  if (decorated !== undefined) result.decorated = decorated;
+  if (item.open !== undefined) {
+    if (typeof item.open !== 'boolean') throw new Error('The project contains an invalid cabinet opening.');
+    result.open = item.open;
+  }
+  if (item.hingeSide !== undefined) {
+    if (!template.reversibleHinge || !['left', 'right'].includes(item.hingeSide)) throw new Error('The project contains an invalid door hinge.');
+    result.hingeSide = item.hingeSide;
+  }
+  if (item.drawerRatios !== undefined) {
+    if (!template.drawerRatios || !Array.isArray(item.drawerRatios) || item.drawerRatios.length !== template.drawerRatios.length
+      || item.drawerRatios.some(ratio => !Number.isInteger(ratio) || !between(ratio, 1, drawerRatioLimit))) {
+      throw new Error('The project contains invalid drawer proportions.');
+    }
+    result.drawerRatios = item.drawerRatios;
+  }
+  if (item.partEdits !== undefined) result.partEdits = readPartEdits(item.partEdits);
+  for (const field of ['rotationX', 'rotationZ']) {
+    if (item[field] === undefined) continue;
+    if (!between(item[field], 0, 359)) throw new Error('The project contains an invalid rotation.');
+    result[field] = item[field];
+  }
+  if (item.countertop !== undefined) result.countertop = readCountertop(item.countertop);
+  if (item.sink !== undefined) {
+    if (typeof item.sink !== 'boolean') throw new Error('The project contains an invalid sink setting.');
+    result.sink = item.sink;
+  }
+  return result;
+}
+
 export function parseProjectFile(text) {
   let contents;
   try {
@@ -169,46 +211,10 @@ export function parseProjectFile(text) {
 
   const ids = new Set();
   const items = project.items.map(item => {
-    if (!isRecord(item)) throw new Error('The project contains an invalid model.');
-    const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
-    const template = isOption(catalogById, type) ? catalogById[type] : null;
-    if (!isId(id) || ids.has(id) || !isName(name) || !template || !isOption(finishById, finish) || !between(width, 150, 5000) ||
-        !between(height, template.minHeight ?? 160, 3500) || !between(depth, template.minDepth ?? 150, 5000) ||
-        !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
-        !between(elevation, 0, 5000) || !between(rotation, 0, 359) || !between(thickness, 9, 30) ||
-        (decorated !== undefined && typeof decorated !== 'boolean')) {
-      throw new Error('The project contains an invalid model, dimension, or finish.');
-    }
-    ids.add(id);
-    const result = { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness };
-    if (decorated !== undefined) result.decorated = decorated;
-    if (item.open !== undefined) {
-      if (typeof item.open !== 'boolean') throw new Error('The project contains an invalid cabinet opening.');
-      result.open = item.open;
-    }
-    if (item.hingeSide !== undefined) {
-      if (!template.reversibleHinge || !['left', 'right'].includes(item.hingeSide)) throw new Error('The project contains an invalid door hinge.');
-      result.hingeSide = item.hingeSide;
-    }
-    if (item.drawerRatios !== undefined) {
-      if (!template.drawerRatios || !Array.isArray(item.drawerRatios) || item.drawerRatios.length !== template.drawerRatios.length
-        || item.drawerRatios.some(ratio => !Number.isInteger(ratio) || !between(ratio, 1, drawerRatioLimit))) {
-        throw new Error('The project contains invalid drawer proportions.');
-      }
-      result.drawerRatios = item.drawerRatios;
-    }
-    if (item.partEdits !== undefined) result.partEdits = readPartEdits(item.partEdits);
-    for (const field of ['rotationX', 'rotationZ']) {
-      if (item[field] === undefined) continue;
-      if (!between(item[field], 0, 359)) throw new Error('The project contains an invalid rotation.');
-      result[field] = item[field];
-    }
-    if (item.countertop !== undefined) result.countertop = readCountertop(item.countertop);
-    if (item.sink !== undefined) {
-      if (typeof item.sink !== 'boolean') throw new Error('The project contains an invalid sink setting.');
-      result.sink = item.sink;
-    }
-    return result;
+    const model = parseProjectItem(item);
+    if (ids.has(model.id)) throw new Error('The project contains an invalid model or duplicate model ID.');
+    ids.add(model.id);
+    return model;
   });
 
   const resolvedRoom = readRoomFinishes(room);
