@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { catalogById, finishById } from './design.js';
+import { cabinetParts, partOffset } from './cabinet-parts.js';
 
 const materials = new Map();
 const textures = new Map();
@@ -113,6 +114,101 @@ function tube(group, points, radius, mat) {
 
 const m = value => value / 1000;
 
+function buildCabinet(root, item, template, body, finish) {
+  const groups = new Map();
+  const plywood = standard('#b8a487', 0.70);
+  const dark = standard('#2a2b23');
+  const brass = standard('#ab8150', 0.38, 0.55);
+  const metal = standard('#9b9990', 0.31, 0.58);
+  const inset = finish.kind === 'wood' ? body : standard(new T.Color(finish.color).multiplyScalar(0.86).getStyle());
+  for (const part of cabinetParts(item, template)) {
+    const group = new T.Group();
+    group.name = part.id;
+    const origin = new T.Vector3(...part.position.map(m));
+    const offset = partOffset(item, part.id);
+    group.userData = { itemId: item.id, partId: part.id, partOrigin: origin };
+    group.position.set(origin.x + m(offset.x), origin.y + m(offset.y), origin.z + m(offset.z));
+    group.rotation.y = T.MathUtils.degToRad(part.yaw ?? 0);
+    (groups.get(part.parent) ?? root).add(group);
+    groups.set(part.id, group);
+
+    switch (part.style) {
+      case 'shaker':
+      case 'fluted': {
+        const [w, h, d] = part.size.map(m);
+        const x = m(part.center);
+        box(group, w, h, d, x, 0, 0, body, true);
+        if (part.style === 'shaker' && h > 0.36 && w > 0.21) {
+          box(group, w - 0.084, h - 0.092, 0.004, x, 0, d / 2 + 0.001, inset);
+          for (const sign of [-1, 1]) {
+            box(group, 0.039, h - 0.016, 0.009, x + sign * (w / 2 - 0.025), 0, d / 2 + 0.004, body);
+            box(group, w - 0.086, 0.041, 0.009, x, sign * (h / 2 - 0.026), d / 2 + 0.004, body);
+          }
+        }
+        if (part.style === 'fluted' && h > 0.02) {
+          const strips = Math.max(1, Math.floor(w / 0.026));
+          for (let i = 0; i < strips; i++) {
+            box(group, 0.0175, h - 0.016, 0.014, x + ((i + 0.5) / strips - 0.5) * w, 0, d / 2 + 0.006, body, true);
+          }
+        }
+        break;
+      }
+      case 'handle': {
+        const length = m(part.length);
+        box(group, length, 0.011, 0.012, 0, 0, 0.022, brass, true);
+        for (const sign of [-1, 1]) box(group, 0.007, 0.007, 0.022, sign * length * 0.34, 0, 0.012, brass);
+        break;
+      }
+      case 'quartz':
+        box(group, ...part.size.map(m), 0, 0, 0, quartz(), part.softened);
+        break;
+      case 'sink-top': {
+        const [w, h, d] = part.size.map(m);
+        const sinkWidth = m(part.sinkW), sinkDepth = m(part.sinkD);
+        const side = (w - sinkWidth) / 2, end = (d - sinkDepth) / 2;
+        for (const sign of [-1, 1]) {
+          box(group, side, h, d, sign * (sinkWidth + side) / 2, 0, 0, quartz());
+          box(group, sinkWidth + 0.001, h, end, 0, 0, sign * (sinkDepth + end) / 2, quartz());
+        }
+        break;
+      }
+      case 'sink-bowl': {
+        const w = m(part.sinkW), d = m(part.sinkD);
+        for (const sign of [-1, 1]) {
+          box(group, 0.015, 0.1, d, sign * w / 2, 0, 0, metal);
+          box(group, w, 0.10, 0.015, 0, 0, sign * d / 2, metal);
+        }
+        box(group, w, 0.015, d, 0, -0.056, 0, metal);
+        radial(group, 0.035, 0.035, 0.01, 0, -0.047, 0, dark);
+        break;
+      }
+      case 'faucet': {
+        const reach = m(part.sinkD) * 0.31;
+        tube(group, [[0, 0, 0], [0, 0.23, 0], [0, 0.25, reach], [0, 0.17, reach * 1.35]], 0.011, brass);
+        break;
+      }
+      case 'fruit':
+        radial(group, 0.118, 0.084, 0.041, 0, 0, 0, standard('#a7794f'));
+        for (let i = 0; i < 5; i++) {
+          const fruit = new T.Mesh(new T.SphereGeometry(0.038, 12, 8), standard(['#a5a050', '#899048', '#c2a25b'][i % 3]));
+          fruit.position.set(Math.cos(i * 2.4) * 0.062, 0.026 + (i % 2) * 0.017, Math.sin(i * 2.4) * 0.058);
+          fruit.castShadow = true;
+          group.add(fruit);
+        }
+        break;
+      case 'cup':
+        radial(group, 0.055 - part.index * 0.003, 0.045 - part.index * 0.003, m(part.height), 0, 0, 0,
+          standard(['#b58c62', '#dbcfb4', '#a99b7d', '#e0d7bc'][part.index]));
+        break;
+      default:
+        if (part.size) {
+          const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : body;
+          box(group, ...part.size.map(m), 0, 0, 0, material, part.style === 'slab');
+        }
+    }
+  }
+}
+
 export function buildModel(item) {
   const group = new T.Group();
   group.userData.itemId = item.id;
@@ -122,14 +218,8 @@ export function buildModel(item) {
   const body = finish.kind === 'wood' ? wood(finish.id) : standard(finish.color, 0.59);
   if (finish.kind === 'paint') body.userData.renderSurface = 'satin';
   const gap = standard('#2a2b23');
-  const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
   const black = standard('#262823', 0.34);
-  const top = quartz();
-  const handle = (x, y, z, length = 0.128) => {
-    box(group, length, 0.011, 0.012, x, y, z + 0.018, brass, true);
-    for (const sign of [-1, 1]) box(group, 0.007, 0.007, 0.023, x + sign * length * 0.34, y, z + 0.008, brass);
-  };
   if (item.type === 'stool') {
     const seat = radial(group, w * 0.49, w * 0.46, 0.065, 0, h - 0.035, 0, body);
     seat.scale.z = d / w;
@@ -164,79 +254,8 @@ export function buildModel(item) {
       box(group, w - 0.012, height - 0.009, 0.045, 0, at, d / 2, body, true);
       box(group, 0.018, height * 0.34, 0.026, w * 0.34, at, d / 2 + 0.03, metal, true);
     }
-  } else if (item.type === 'shelf') {
-    box(group, w, h, 0.021, 0, h / 2, -d / 2 + 0.01, body);
-    for (const x of [-1, 1]) box(group, 0.02, h, d, x * (w / 2 - 0.01), h / 2, 0, body);
-    for (let i = 0; i < 4; i++) box(group, w, 0.028, d, 0, 0.014 + i * (h - 0.028) / 3, 0, body);
-    for (let i = 0; i < 4; i++) {
-      radial(group, 0.055 - i * 0.003, 0.045 - i * 0.003, 0.06 + (i % 2) * 0.04, w * (i - 1.5) / 4.8, 0.07 + Math.floor(i / 3) * h / 3, d * 0.15, standard(['#b58c62', '#dbcfb4', '#a99b7d', '#e0d7bc'][i]));
-    }
   } else {
-    const island = item.type === 'island';
-    const topHeight = model.countertop ? 0.030 : 0;
-    const toe = model.countertop || item.type === 'console' ? 0.09 : 0;
-    const bodyHeight = h - topHeight - toe;
-    if (toe) box(group, w - 0.023, toe + 0.004, d - 0.09, 0, toe / 2, -0.011, gap);
-    box(group, w - 0.005, bodyHeight, d - 0.022, 0, toe + bodyHeight / 2, -0.009, body);
-    const count = item.type === 'drawer' ? 1 : w > 0.62 ? 2 : 1;
-    const rows = item.type === 'drawer' ? 3 : item.type === 'tall' ? 2 : 1;
-    const face = d / 2 - 0.002;
-    for (let col = 0; col < count; col++) {
-      for (let row = 0; row < rows; row++) {
-        const x = (col + 0.5) * w / count - w / 2;
-        const y = toe + (row + 0.5) * bodyHeight / rows;
-        const doorW = w / count - 0.005, doorH = bodyHeight / rows - 0.005;
-        box(group, doorW + 0.003, doorH + 0.003, 0.01, x, y, face - 0.006, gap);
-        box(group, doorW, doorH, 0.021, x, y, face + 0.002, body, true);
-        if (item.type !== 'drawer' && !island && doorH > 0.36 && doorW > 0.21) {
-          const inset = finish.kind === 'wood' ? body : standard(new T.Color(finish.color).multiplyScalar(0.86).getStyle());
-          box(group, doorW - 0.084, doorH - 0.092, 0.004, x, y, face + 0.013, inset);
-          for (const s of [-1, 1]) {
-            box(group, 0.039, doorH - 0.016, 0.009, x + s * (doorW / 2 - 0.025), y, face + 0.016, body);
-            box(group, doorW - 0.086, 0.041, 0.009, x, y + s * (doorH / 2 - 0.026), face + 0.016, body);
-          }
-        }
-        const pullY = item.type === 'wall' ? y - doorH / 2 + 0.085 : y + doorH / 2 - 0.080;
-        if (!island) handle(x, pullY, face + 0.023, item.type === 'drawer' ? 0.155 : 0.12);
-      }
-    }
-    if (island) {
-      const strips = Math.floor(w / 0.026);
-      for (let i = 0; i < strips; i++) {
-        box(group, 0.0175, bodyHeight - 0.016, 0.014, -w / 2 + (i + 0.5) * w / strips, toe + bodyHeight / 2, face + 0.018, body, true);
-      }
-      if (item.decorated) {
-        const x = w * 0.15;
-        radial(group, 0.118, 0.084, 0.041, x, h + 0.02, 0.05, standard('#a7794f'));
-        for (let i = 0; i < 5; i++) {
-          const fruit = new T.Mesh(new T.SphereGeometry(0.038, 12, 8), standard(['#a5a050', '#899048', '#c2a25b'][i % 3]));
-          fruit.position.set(x + Math.cos(i * 2.4) * 0.062, h + 0.046 + (i % 2) * 0.017, 0.05 + Math.sin(i * 2.4) * 0.058);
-          fruit.castShadow = true;
-          group.add(fruit);
-        }
-      }
-    }
-    if (model.countertop) {
-      const topW = w + (island ? 0.110 : 0.004);
-      const topD = d + (island ? 0.100 : 0.02);
-      const topY = h - topHeight / 2;
-      if (item.type === 'sink') {
-        const sinkW = Math.min(w * 0.65, 0.55), sinkD = d * 0.60;
-        const side = (topW - sinkW) / 2;
-        const end = (topD - sinkD) / 2;
-        for (const s of [-1, 1]) {
-          box(group, side + 0.004, topHeight, topD, s * (sinkW + side) / 2, topY, 0, top);
-          box(group, sinkW, topHeight, end + 0.003, 0, topY, s * (sinkD + end) / 2, top);
-          box(group, 0.015, 0.1, sinkD, s * sinkW / 2, h - 0.054, 0, metal);
-          box(group, sinkW, 0.10, 0.015, 0, h - 0.054, s * sinkD / 2, metal);
-        }
-        box(group, sinkW, 0.015, sinkD, 0, h - 0.11, 0, metal);
-        radial(group, 0.035, 0.035, 0.01, 0, h - 0.101, 0, black);
-        tube(group, [[0, h, -sinkD * 0.63], [0, h + 0.23, -sinkD * 0.63], [0, h + 0.25, -sinkD * 0.32], [0, h + 0.17, -sinkD * 0.21]], 0.011, brass);
-      } else {
-        box(group, topW, topHeight, topD, 0, topY, island ? 0.025 : 0.006, top, island);
-      }
-    }
+    buildCabinet(group, item, model, body, finish);
   }
   group.position.set(m(item.x), m(item.elevation), m(item.z));
   group.rotation.y = T.MathUtils.degToRad(item.rotation);

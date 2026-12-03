@@ -152,6 +152,12 @@ h1, h2, h3, p { margin: 0; }
 .board-field { width: 50%; margin-top: 11px; padding-right: 4px; }
 .inspect-actions { padding: 13px 15px; display: grid; gap: 7px; grid-template-columns: 1fr 37px; border-bottom: 1px solid var(--line); }
 .inspect-actions .button { font-size: 11px; min-height: 33px; }
+.cabinet-actions { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 15px; border-bottom: 1px solid var(--line); }
+.cabinet-actions .button { flex: 1 0 auto; font-size: 11px; min-height: 33px; }
+.part-editor .select-input { width: 100%; text-overflow: ellipsis; }
+.part-editor p { font-size: 11px; color: #777062; margin-top: 9px; line-height: 1.45; }
+.part-placement .dimension-grid { margin: 9px 0; }
+.part-placement .button { min-height: 33px; font-size: 11px; color: #a16550; }
 .delete-button { width: 36px; height: 33px; border: 1px solid #eddfd2; color: #a16550; background: #fbf6ee; }
 .object-list button { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; text-align: left; border-radius: 5px; width: 100%; background: transparent; font-size: 11px; padding: 6px; color: #70695d; }
 .object-list button:hover, .object-list button.active { background: #f4e9dd; color: #984d31; }
@@ -241,7 +247,7 @@ kbd { border: 1px solid var(--line); padding: 3px 5px; border-radius: 4px; backg
 @media (max-width: 900px) {
   .design-layout { grid-template-columns: 187px minmax(0, 1fr) 198px; }
   .panel-heading { padding-inline: 11px; }
-  .library-controls, .catalog-scroll, .inspect-section, .inspect-tabs, .selected-object, .inspect-actions { padding-inline: 9px; }
+  .library-controls, .catalog-scroll, .inspect-section, .inspect-tabs, .selected-object, .inspect-actions, .cabinet-actions { padding-inline: 9px; }
   .model-grid { gap: 6px; }
   .model-image { height: 61px; }
   .model-name { font-size: 9.5px; }

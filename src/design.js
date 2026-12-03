@@ -1,3 +1,5 @@
+import { cabinetParts } from './cabinet-parts.js';
+
 export const finishes = [
   { id: 'olive', name: 'Olive Green', color: '#656d55', kind: 'paint' },
   { id: 'oak', name: 'Natural Oak', color: '#ad7d56', kind: 'wood' },
@@ -63,41 +65,15 @@ export function emptyProject(name) {
 
 export function cutParts(items) {
   return items.flatMap(item => {
-    const model = catalogById[item.type];
-    if (model.appliance || model.furniture) return [];
-    const { width: w, height: h, depth: d, thickness: t } = item;
-    const elevated = item.type === 'wall' || item.type === 'shelf';
-    const base = model.countertop || item.type === 'console';
-    const toe = base ? 90 : 0;
-    const topSize = model.countertop ? 30 : 0;
-    const bodyHeight = h - toe - topSize;
-    const innerWidth = w - t * 2;
-    const depth = d - t;
-    const material = finishById[item.finish].name;
-    const output = [];
-    const part = (name, count, length, width, thickness = t, finish = material) => {
-      if (length > 0 && width > 0) output.push({ id: item.id, cabinet: item.name, part: name, quantity: count, length, width, thickness, material: finish });
-    };
-    part('Side panel', 2, bodyHeight, depth);
-    part('Top and bottom', 2, innerWidth, depth);
-    part('Back panel', 1, bodyHeight, w, 6, 'Plywood');
-    if (item.type === 'drawer') {
-      part('Drawer front', 3, w - 4, Math.floor((bodyHeight - 8) / 3));
-      const drawerBoxHeight = Math.min(110, Math.floor((bodyHeight - 8) / 3) - 18);
-      part('Drawer box side', 6, depth - 45, drawerBoxHeight, 12, 'Plywood');
-      part('Drawer box front / back', 6, innerWidth - 52, drawerBoxHeight, 12, 'Plywood');
-      part('Drawer bottom', 3, innerWidth - 52, depth - 45, 6, 'Plywood');
-    } else if (item.type !== 'shelf') {
-      const doors = w > 620 ? 2 : 1;
-      const sections = item.type === 'tall' ? 2 : 1;
-      part('Door', doors * sections, Math.floor(w / doors) - 4, Math.floor(bodyHeight / sections) - 4);
+    const rows = new Map();
+    for (const component of cabinetParts(item, catalogById[item.type])) {
+      if (!component.cut) continue;
+      const [part, length, width, thickness, material = finishById[item.finish].name] = component.cut;
+      const previous = rows.get(part);
+      if (previous) previous.quantity += 1;
+      else rows.set(part, { id: item.id, cabinet: item.name, part, quantity: 1, length, width, thickness, material });
     }
-    if (item.type !== 'drawer' && item.type !== 'sink') {
-      part('Shelf', item.type === 'tall' ? 4 : (elevated ? 2 : 1), innerWidth, depth - 15);
-    }
-    if (toe) part('Toe kick', 1, w, toe, t);
-    if (model.countertop) part('Countertop', 1, w + (item.type === 'island' ? 110 : 4), d + (item.type === 'island' ? 100 : 20), topSize, 'Cream Quartz');
-    return output;
+    return [...rows.values()];
   });
 }
 

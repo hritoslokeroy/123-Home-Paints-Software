@@ -32,3 +32,15 @@ test('CSV treats formula-like names from imported projects as text', () => {
   const cabinet = makeItem('base', { name: ' =1+2' });
   assert.match(cutCsv(cutParts([cabinet])), /"' =1\+2","Side panel"/);
 });
+
+test('opening and moving parts keeps cut sizes, while deleting parts updates the quantities', () => {
+  const cabinet = makeItem('drawer');
+  const open = { ...cabinet, open: true, partEdits: { 'drawer-1': { z: 100 }, 'side-right': { x: 35 } } };
+  assert.deepEqual(cutParts([open]), cutParts([cabinet]));
+
+  open.partEdits['drawer-2'] = { deleted: true };
+  open.partEdits['side-left'] = { deleted: true };
+  const quantities = Object.fromEntries(cutParts([open]).map(part => [part.part, part.quantity]));
+  assert.deepEqual([quantities['Drawer front'], quantities['Drawer box side'], quantities['Drawer bottom']], [2, 4, 2]);
+  assert.equal(quantities['Side panel'], 1);
+});

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { partOffset } from '../cabinet-parts.js';
 
 export function areaLight(center, across, along, normal, radiance) {
   return { center, across, along, normal, radiance, area: 4 * Math.hypot(...across) * Math.hypot(...along) };
@@ -75,12 +76,15 @@ export function addArchitecturalFixtures(studio, project, inside, ceiling) {
   let task;
   for (const item of project.items) {
     if (item.type !== 'wall' && item.type !== 'shelf') continue;
-    const width = item.width / 1000, depth = item.depth / 1000, y = item.elevation / 1000 - 0.004;
+    if (item.partEdits?.bottom?.deleted) continue;
+    const offset = partOffset(item, 'bottom');
+    const width = (item.width - 2 * item.thickness) / 1000, depth = item.depth / 1000;
+    const y = (item.elevation + offset.y) / 1000 - 0.004;
     if (y < 1.05 || y >= h) continue;
     const angle = T.MathUtils.degToRad(item.rotation);
-    const front = depth / 2 - Math.min(0.044, depth * 0.20);
-    const x = item.x / 1000 + Math.sin(angle) * front;
-    const z = item.z / 1000 + Math.cos(angle) * front;
+    const front = depth / 2 - Math.min(0.044, depth * 0.20) + offset.z / 1000;
+    const x = (item.x + Math.cos(angle) * offset.x) / 1000 + Math.sin(angle) * front;
+    const z = (item.z - Math.sin(angle) * offset.x) / 1000 + Math.cos(angle) * front;
     const across = [Math.cos(angle) * width * 0.44, 0, -Math.sin(angle) * width * 0.44];
     const along = [Math.sin(angle) * 0.017, 0, Math.cos(angle) * 0.017];
     if (Math.abs(x) + Math.abs(across[0]) + Math.abs(along[0]) >= w / 2

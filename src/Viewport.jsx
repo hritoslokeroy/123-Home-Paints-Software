@@ -10,6 +10,20 @@ import { perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './v
 const minZoom = 0.45;
 const maxZoom = 5;
 
+function localBounds(model) {
+  model.updateWorldMatrix(true, true);
+  const bounds = new T.Box3(), meshBounds = new T.Box3();
+  const inverse = model.matrixWorld.clone().invert();
+  const transform = new T.Matrix4();
+  model.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    transform.multiplyMatrices(inverse, mesh.matrixWorld);
+    bounds.union(meshBounds.copy(mesh.geometry.boundingBox).applyMatrix4(transform));
+  });
+  return bounds;
+}
+
 function lightRig(scene, shadows = true) {
   const hemi = new T.HemisphereLight('#fff5e2', '#898064', 2.0);
   const sun = new T.DirectionalLight('#fff2d8', 2.65);
@@ -68,19 +82,22 @@ export function createThumbnails() {
   }
 }
 
-export const Viewport = forwardRef(function Viewport({ project, selected, view, tool, snap, onSelect, onTransform, onZoom }, ref) {
+export const Viewport = forwardRef(function Viewport({
+  project, selected, partMode, selectedPart, view, tool, snap, onSelect, onTransform, onPartTransform, onZoom,
+}, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
   const props = useRef(null);
   const [error, setError] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
-  props.current = { project, selected, view, tool, snap, onSelect, onTransform, onZoom };
+  props.current = { project, selected, partMode, selectedPart, view, tool, snap, onSelect, onTransform, onPartTransform, onZoom };
   const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
     focus() { graphics.current?.renderer.domElement.focus({ preventScroll: true }); },
     zoom(factor) { graphics.current?.zoom(factor); },
     reset() { graphics.current?.frame(); },
+    frameCabinet() { graphics.current?.frameCabinet(); },
     getCamera() { return graphics.current?.camera; },
   }), []);
 
@@ -120,12 +137,13 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
 
     const shell = new T.Group();
     const items = new T.Group();
+    const itemModels = new Map();
     const selection = new T.Group();
     const gizmos = createGizmos();
     scene.add(ground, shell, items, selection, gizmos.root);
     const g = {
       renderer, camera: perspective, controls, items, selection, gizmos, walls: [], pendants: [],
-      selectedModel: null, selectedItem: null, invalidate, layoutGizmos, zoom, frame,
+      selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameCabinet,
       updateSettings, rebuildRoom, rebuildItems, updateSelection,
     };
 
@@ -159,12 +177,16 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
       }
     }
     function layoutGizmos() {
-      const { selectedModel, selectedItem, camera } = g;
+      const { selectedModel, selectedItem, partCenter, camera } = g;
       const { tool } = props.current;
-      gizmos.root.visible = Boolean(selectedModel) && (tool === 'move' || tool === 'rotate');
+      gizmos.root.visible = Boolean(selectedModel) && (tool === 'move' || (tool === 'rotate' && !partCenter));
       if (!gizmos.root.visible) return;
-      gizmos.root.position.copy(selectedModel.position);
-      gizmos.root.position.y += selectedItem.height / 2000;
+      if (partCenter) {
+        selectedModel.localToWorld(gizmos.root.position.copy(partCenter));
+      } else {
+        gizmos.root.position.copy(selectedModel.position);
+        gizmos.root.position.y += selectedItem.height / 2000;
+      }
       const isPlan = camera.isOrthographicCamera;
       const depth = -gizmos.root.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
       if (depth <= camera.near) {
@@ -256,6 +278,34 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
       controls.enableDamping = true;
       reportZoom();
     }
+    function frameCabinet() {
+      const model = itemModels.get(props.current.selected)?.model;
+      if (!model) return;
+      const { camera } = g;
+      const bounds = camera.isPerspectiveCamera ? localBounds(model) : new T.Box3().setFromObject(model);
+      if (bounds.isEmpty()) return;
+      const center = bounds.getCenter(new T.Vector3()), size = bounds.getSize(new T.Vector3());
+      interactions.cancel();
+      controls.enableDamping = false;
+      controls.update();
+      if (camera.isPerspectiveCamera) {
+        controls.target.copy(model.localToWorld(center));
+        const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+        const distance = Math.max(size.x / camera.aspect, size.y) * 0.66 / halfAngle + size.z * 0.46;
+        const direction = new T.Vector3(0.11, 0.15, 1).applyQuaternion(model.quaternion).normalize();
+        camera.position.copy(controls.target).addScaledVector(direction, T.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance));
+      } else {
+        controls.target.set(center.x, 0, center.z);
+        camera.position.set(center.x, 14, center.z + 0.00001);
+        const zoom = Math.min((camera.right - camera.left) / size.x, (camera.top - camera.bottom) / size.z) / 1.25;
+        camera.zoom = T.MathUtils.clamp(zoom, minZoom, maxZoom);
+        camera.updateProjectionMatrix();
+      }
+      controls.update();
+      controls.enableDamping = true;
+      reportZoom();
+      invalidate();
+    }
     function rebuildRoom() {
       interactions.cancel();
       disposeModel(shell);
@@ -276,9 +326,19 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
     }
     function rebuildItems() {
       interactions.cancel();
-      disposeModel(items);
-      items.clear();
-      for (const item of props.current.project.items) items.add(buildModel(item));
+      const next = new Map(props.current.project.items.map(item => [item.id, item]));
+      for (const [id, entry] of itemModels) {
+        if (next.get(id) === entry.item) continue;
+        items.remove(entry.model);
+        disposeModel(entry.model);
+        itemModels.delete(id);
+      }
+      for (const item of next.values()) {
+        if (itemModels.has(item.id)) continue;
+        const model = buildModel(item);
+        itemModels.set(item.id, { item, model });
+        items.add(model);
+      }
       renderer.shadowMap.needsUpdate = true;
       invalidate();
     }
@@ -289,25 +349,37 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
       }
       selection.clear();
     }
+    function syncSelection(target) {
+      target.getWorldPosition(selection.position);
+      target.getWorldQuaternion(selection.quaternion);
+    }
+
     function updateSelection() {
-      const { project, selected } = props.current;
-      interactions.cancelIfSelectionChanged(selected);
+      const { selected, partMode, selectedPart } = props.current;
+      interactions.cancelIfSelectionChanged(selected, selectedPart, partMode);
       clearSelection();
-      const item = project.items.find(item => item.id === selected);
-      const model = items.children.find(model => model.userData.itemId === selected);
+      const { item, model } = itemModels.get(selected) ?? {};
+      const part = partMode && selectedPart ? model?.getObjectByName(selectedPart) : null;
       g.selectedItem = item;
-      g.selectedModel = model;
+      g.selectedModel = partMode ? part : model;
+      g.partCenter = null;
       if (item && model) {
-        const width = (item.width + (item.type === 'island' ? 125 : 26)) / 1000;
-        const height = (item.height + 12) / 1000;
-        const depth = (item.depth + (item.type === 'island' ? 160 : 35)) / 1000;
-        const bounds = new T.BoxGeometry(width, height, depth);
-        const outline = new T.LineSegments(new T.EdgesGeometry(bounds), new T.LineBasicMaterial({ color: '#c77546', transparent: true, opacity: 0.8 }));
-        bounds.dispose();
-        outline.position.set(0, height / 2, item.type === 'island' ? 0.024 : 0);
+        const island = item.type === 'island';
+        const size = new T.Vector3(item.width + (island ? 125 : 26), item.height + 12, item.depth + (island ? 160 : 35));
+        size.multiplyScalar(0.001);
+        const center = new T.Vector3(0, size.y / 2, island ? 0.024 : 0);
+        if (part) {
+          const bounds = localBounds(part);
+          bounds.getCenter(center);
+          bounds.getSize(size).addScalar(0.008);
+          g.partCenter = center;
+        }
+        const box = new T.BoxGeometry(size.x, size.y, size.z);
+        const outline = new T.LineSegments(new T.EdgesGeometry(box), new T.LineBasicMaterial({ color: '#c77546', transparent: true, opacity: 0.85 }));
+        box.dispose();
+        outline.position.copy(center);
         selection.add(outline);
-        selection.position.copy(model.position);
-        selection.rotation.y = model.rotation.y;
+        syncSelection(part ?? model);
       }
       invalidate();
     }
@@ -339,7 +411,7 @@ export const Viewport = forwardRef(function Viewport({ project, selected, view, 
 
   useEffect(() => graphics.current?.rebuildRoom(), [project.room, project.staged]);
   useEffect(() => graphics.current?.rebuildItems(), [project.items]);
-  useEffect(() => graphics.current?.updateSelection(), [project.items, selected]);
+  useEffect(() => graphics.current?.updateSelection(), [project.items, selected, partMode, selectedPart]);
   useEffect(() => graphics.current?.frame(), [view, project.id]);
   useEffect(() => {
     const g = graphics.current;

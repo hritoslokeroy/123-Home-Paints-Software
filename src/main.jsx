@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Crosshair, Folder, FolderOpen, Hand, Image, Layers3, Maximize, Minus,
+  CircleHelp, ClipboardList, Copy, Crosshair, DoorClosed, DoorOpen, Folder, FolderOpen, Hand, Image, Layers3, Maximize, Minus,
   MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
+import { cabinetParts, hasCabinetParts, partOffset, partOffsetLimit } from './cabinet-parts';
 import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
@@ -97,7 +98,24 @@ function Catalog({ onAdd, thumbnails }) {
   </aside>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, duplicate, remove, thumbnails, mode, setMode }) {
+function CabinetPartEditor({ item, components, selected, select, update, remove }) {
+  const offset = selected && partOffset(item, selected.id);
+  return <section className="inspect-section part-editor">
+    <h3>Cabinet parts</h3>
+    <select className="select-input" aria-label="Cabinet part" value={selected?.id ?? ''} onChange={event => select(event.target.value || null)}>
+      <option value="">{components.length ? 'Select a part' : 'All parts deleted'}</option>
+      {components.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}
+    </select>
+    {selected ? <div className="part-placement" key={selected.id}>
+      <p>Offsets from the part’s default position, along its parent’s axes.</p>
+      <div className="dimension-grid">{['x', 'y', 'z'].map(axis => <NumberField key={axis} label={`${axis.toUpperCase()} offset`} value={offset[axis]}
+        min={-partOffsetLimit} max={partOffsetLimit} onChange={value => update(item.id, selected.id, { [axis]: value })} />)}</div>
+      <button className="button secondary" type="button" onClick={remove}><Trash2 size={15} /> Delete part</button>
+    </div> : components.length > 0 && <p>Click a part in the viewport or choose it here.</p>}
+  </section>;
+}
+
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
   const area = (room.width * room.depth / 1e6).toFixed(1);
   return <aside className="inspector panel">
@@ -110,28 +128,40 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
         <div className="selected-object">
           <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
           <div><strong>{item.name}</strong><span>{catalogById[item.type].appliance ? 'Appliance' : catalogById[item.type].furniture ? 'Furniture' : 'Cabinet module'}</span></div>
-          <IconButton icon={Crosshair} label="Select in viewport" onClick={() => select(item.id)} size={15} className="selected-indicator" />
+          <IconButton icon={Crosshair} label={cabinet.editing ? 'Focus cabinet' : 'Select in viewport'} size={15}
+            onClick={cabinet.editing ? cabinet.focus : () => select(item.id)} className="selected-indicator" />
         </div>
-        <section className="inspect-section">
-          <h3>Dimensions <span>mm</span></h3>
-          <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]} min={field === 'height' ? (item.type === 'drawer' ? 450 : 220) : 180} max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
-        </section>
-        <section className="inspect-section finish-section">
-          <h3>Finish</h3>
-          <p className="finish-name">{finishById[item.finish].name}</p>
-          <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
-        </section>
-        <section className="inspect-section">
-          <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
-          <div className="dimension-grid placement">
-            <NumberField label="X position" value={item.x} min={-room.width / 2} max={room.width / 2} onChange={value => updateItem(item.id, { x: value })} />
-            <NumberField label="Z position" value={item.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => updateItem(item.id, { z: value })} />
-            <NumberField label="Elevation" value={item.elevation} min={0} max={room.height} onChange={value => updateItem(item.id, { elevation: value })} />
-            <NumberField label="Rotation" value={item.rotation} min={0} max={359} unit="°" onChange={value => updateItem(item.id, { rotation: value })} />
-          </div>
-          {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
-        </section>
-        <div className="inspect-actions"><button className="button secondary" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
+        {hasCabinetParts(catalogById[item.type]) && <div className="cabinet-actions">
+          {(item.open || cabinet.components.some(part => part.openable)) && <button className="button secondary" type="button" aria-pressed={Boolean(item.open)} onClick={cabinet.toggleOpen}>
+            {item.open ? <DoorClosed size={16} /> : <DoorOpen size={16} />}{item.open ? 'Close cabinet' : 'Open cabinet'}
+          </button>}
+          <button className={`button ${cabinet.editing ? 'primary' : 'secondary'}`} type="button" onClick={cabinet.toggleEditing}>
+            <Layers3 size={15} /> {cabinet.editing ? 'Done editing' : 'Edit parts'}
+          </button>
+        </div>}
+        {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
+          select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
+          <section className="inspect-section">
+            <h3>Dimensions <span>mm</span></h3>
+            <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]} min={field === 'height' ? (item.type === 'drawer' ? 450 : 220) : 180} max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
+          </section>
+          <section className="inspect-section finish-section">
+            <h3>Finish</h3>
+            <p className="finish-name">{finishById[item.finish].name}</p>
+            <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
+          </section>
+          <section className="inspect-section">
+            <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
+            <div className="dimension-grid placement">
+              <NumberField label="X position" value={item.x} min={-room.width / 2} max={room.width / 2} onChange={value => updateItem(item.id, { x: value })} />
+              <NumberField label="Z position" value={item.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => updateItem(item.id, { z: value })} />
+              <NumberField label="Elevation" value={item.elevation} min={0} max={room.height} onChange={value => updateItem(item.id, { elevation: value })} />
+              <NumberField label="Rotation" value={item.rotation} min={0} max={359} unit="°" onChange={value => updateItem(item.id, { rotation: value })} />
+            </div>
+            {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
+          </section>
+          <div className="inspect-actions"><button className="button secondary" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
+        </>}
       </>}
       {mode === 'Object' && !item && <div className="inspector-empty"><Box size={25} /><h3>No object selected</h3><p>Choose a model in the viewport or from the objects below.</p></div>}
       {mode === 'Object' && <section className="inspect-section object-list">
@@ -177,6 +207,7 @@ function App() {
   const projectRef = useRef(project);
   projectRef.current = project;
   const [selected, setSelected] = useState(project.items.find(item => item.type === 'island')?.id ?? null);
+  const [partEdit, setPartEdit] = useState(null);
   const [inspectorMode, setInspectorMode] = useState('Object');
   const [view, setView] = useState('3D');
   const [tool, setTool] = useState('select');
@@ -203,7 +234,10 @@ function App() {
   const projectFileInput = useRef(null);
   const noticeTimer = useRef(null);
   const item = project.items.find(entry => entry.id === selected);
-  const parts = cutParts(project.items);
+  const components = useMemo(() => item ? cabinetParts(item, catalogById[item.type]) : [], [item]);
+  const editingParts = Boolean(item && partEdit?.itemId === item.id);
+  const selectedComponent = editingParts ? components.find(part => part.id === partEdit.partId) : undefined;
+  const parts = useMemo(() => cutParts(project.items), [project.items]);
   const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
   const projectRenders = renders.filter(render => render.project === project.id);
   const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
@@ -335,9 +369,38 @@ function App() {
 
   function select(id) {
     setSelected(id);
+    setPartEdit(null);
     if (id) {
       setInspectorMode('Object');
       viewport.current?.focus();
+    }
+  }
+
+  function selectPart(partId) {
+    setPartEdit(current => current?.partId === partId ? current : { itemId: selected, partId });
+    setInspectorMode('Object');
+  }
+
+  function selectInViewport(id, partId) {
+    if (editingParts && (id === selected || !id)) selectPart(partId);
+    else select(id);
+  }
+
+  function startEditingParts() {
+    setPartEdit({ itemId: selected, partId: null });
+    setTool('move');
+    setInspectorMode('Object');
+    viewport.current?.focus();
+  }
+
+  function toggleCabinet() {
+    const original = projectRef.current.items.find(entry => entry.id === selected);
+    if (!original) return;
+    const open = !original.open;
+    updateItem(original.id, { open });
+    if (open) {
+      setView('3D');
+      if (!editingParts) startEditingParts();
     }
   }
 
@@ -364,6 +427,15 @@ function App() {
     updateProject({ ...current, items: current.items.map(entry => entry.id === id ? { ...entry, ...changes } : entry) });
   }
 
+  function updateCabinetPart(itemId, partId, changes) {
+    const original = projectRef.current.items.find(entry => entry.id === itemId);
+    if (!original) return;
+    const previous = original.partEdits?.[partId];
+    const values = { ...partOffset(original, partId), deleted: Boolean(previous?.deleted) };
+    if (values.deleted || Object.entries(changes).every(([field, value]) => values[field] === value)) return;
+    updateItem(itemId, { partEdits: { ...original.partEdits, [partId]: { ...previous, ...changes } } });
+  }
+
   function rotateSelection() {
     const model = projectRef.current.items.find(entry => entry.id === selected);
     if (model) updateItem(model.id, { rotation: normalizeRotation(model.rotation + 45) });
@@ -384,6 +456,13 @@ function App() {
 
   function remove() {
     if (!item) return;
+    if (editingParts) {
+      if (selectedComponent) {
+        updateCabinetPart(item.id, selectedComponent.id, { deleted: true });
+        selectPart(null);
+      }
+      return;
+    }
     updateProject({ ...project, items: project.items.filter(entry => entry.id !== selected) });
     select(null);
   }
@@ -392,6 +471,7 @@ function App() {
     setLibrary(state => ({ active: entry.id, projects: create ? [...state.projects, entry] : state.projects }));
     setHistory({ past: [], future: [] });
     setSelected(entry.items.find(entry => entry.type === 'island')?.id ?? null);
+    setPartEdit(null);
     setInspectorMode('Object');
     setView('3D');
     setTool('select');
@@ -447,7 +527,7 @@ function App() {
       if ((event.metaKey || event.ctrlKey) && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if ((event.metaKey || event.ctrlKey) && key === 'y') { event.preventDefault(); redo(); return; }
       if (section !== 'Design' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.code === 'Space' && item) {
+      if (event.code === 'Space' && item && !editingParts) {
         if (event.target.closest?.('button:focus-visible, a:focus-visible')) return;
         event.preventDefault();
         if (!event.repeat) rotateSelection();
@@ -459,7 +539,10 @@ function App() {
       if (key === 'h') chooseTool('pan');
       if (key === 'r' && view === '3D') chooseTool('orbit');
       if (key === 'f') viewport.current?.reset();
-      if (key === 'escape') select(null);
+      if (key === 'escape') {
+        if (editingParts) setPartEdit(null);
+        else select(null);
+      }
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
@@ -488,10 +571,11 @@ function App() {
       <div className={section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
         <Catalog onAdd={add} thumbnails={thumbnails} />
         <section className="viewport">
-          <Viewport ref={viewport} project={project} selected={selected} view={view} tool={tool} snap={snap} onSelect={select} onTransform={updateItem} onZoom={setZoom} />
+          <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
+            view={view} tool={tool} snap={snap} onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
           <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div><IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} /></div>
           <div className="tool-dock" aria-label="Viewport tools">
-            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={view === '2D' && value === 'orbit'} onClick={() => chooseTool(value)} />)}
+            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={(view === '2D' && value === 'orbit') || (editingParts && value === 'rotate')} onClick={() => chooseTool(value)} />)}
           </div>
           {view === '3D' && <button className="view-cube" onClick={() => viewport.current?.reset()} title="Reset perspective" aria-label="Reset perspective"><span className="cube-top">TOP</span><span className="cube-left">FRONT</span><span className="cube-right">RIGHT</span></button>}
           <div className="viewport-bottom">
@@ -499,7 +583,11 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} />
+        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
+          editing: editingParts, components, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
+          focus: () => viewport.current?.frameCabinet(),
+          toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
+        }} />
       </div>
       {section === 'Renders' && <article className="output">
         <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={openRenderDialog}><Camera size={17} /> New render</button></div>
