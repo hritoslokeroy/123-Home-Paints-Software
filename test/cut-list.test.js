@@ -55,3 +55,15 @@ test('unequal SEMI drawer fronts export by size and material', () => {
   const two = cutParts([makeItem('semi-two-drawer')]).filter(part => part.part === 'Drawer front');
   assert.equal(two.reduce((sum, part) => sum + part.quantity, 0), 2);
 });
+
+test('a FULL cabinet cut list includes wooden skirting and keeps drawer fronts separate', () => {
+  const cabinet = makeItem('full-three-drawer', { finish: 'olive' });
+  const parts = cutParts([cabinet]);
+  const skirting = parts.filter(part => part.part.startsWith('Skirting'));
+  assert.deepEqual(skirting.map(part => [part.length, part.width, part.thickness, part.material, part.quantity]), [
+    [580, 90, 18, 'Smoked Walnut', 2], [444, 90, 18, 'Smoked Walnut', 2],
+  ]);
+  assert.deepEqual(parts.filter(part => part.part === 'Drawer front').map(part => [part.width, part.material, part.quantity]), [
+    [191, 'Olive Green', 2], [382, 'Olive Green', 1],
+  ]);
+});

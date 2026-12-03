@@ -10,6 +10,7 @@ const finishesVersion = 3;
 const roomSetupVersion = 4;
 const openingsVersion = 5;
 const semiBaseVersion = 6;
+const fullBaseVersion = 7;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -33,7 +34,8 @@ export function serializeProject(project) {
   const hasRoomSetup = project.clientName !== undefined || room.structure !== undefined;
   const hasNewStructure = room.structure?.pillars !== undefined || room.structure?.windows !== undefined;
   const hasSemiBase = project.items.some(item => catalogById[item.type]?.baseSection === 'SEMI');
-  const version = hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
+  const hasFullBase = project.items.some(item => catalogById[item.type]?.baseSection === 'FULL');
+  const version = hasFullBase ? fullBaseVersion : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
@@ -147,7 +149,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion, fullBaseVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
@@ -185,7 +187,7 @@ export function parseProjectFile(text) {
       result.open = item.open;
     }
     if (item.hingeSide !== undefined) {
-      if (template.frameDoors !== 1 || !['left', 'right'].includes(item.hingeSide)) throw new Error('The project contains an invalid door hinge.');
+      if (!template.reversibleHinge || !['left', 'right'].includes(item.hingeSide)) throw new Error('The project contains an invalid door hinge.');
       result.hingeSide = item.hingeSide;
     }
     if (item.drawerRatios !== undefined) {

@@ -167,6 +167,7 @@ function buildCabinet(root, item, template, body) {
   const dark = standard('#2a2b23');
   const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
+  const partMaterials = { plywood, dark, metal, skirting: template.skirtingFinish ? wood(template.skirtingFinish) : undefined };
   for (const part of cabinetParts(item, template)) {
     const group = new T.Group();
     group.name = part.id;
@@ -180,7 +181,7 @@ function buildCabinet(root, item, template, body) {
 
     switch (part.style) {
       case 'slab':
-        box(group, ...part.size.map(m), m(part.center ?? 0), 0, 0, body);
+        box(group, ...part.size.map(m), m(part.center ?? 0), 0, m(part.centerZ ?? 0), body);
         break;
       case 'g-profile': {
         const profile = new T.Mesh(gProfileGeometry, standard('#c4c8cc', 0.34, 0.72));
@@ -231,7 +232,7 @@ function buildCabinet(root, item, template, body) {
         break;
       default:
         if (part.size) {
-          const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : part.material === 'metal' ? metal : casework;
+          const material = partMaterials[part.material] ?? casework;
           if (part.cutout) cutoutPanel(group, part.size, part.cutout, material);
           else box(group, ...part.size.map(m), 0, 0, 0, material);
         }

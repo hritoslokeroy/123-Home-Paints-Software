@@ -97,3 +97,12 @@ test('SEMI cabinet exports keep shallow frames, handed doors, and drawer proport
   project.items.at(-1).drawerRatios = [1, 0];
   assert.throws(() => parseProjectFile(serializeProject(project)), /invalid drawer proportions/);
 });
+
+test('FULL cabinet projects reopen with their hinge, drawer proportions, and skirting edits', () => {
+  const project = sampleProject();
+  project.items.push(makeItem('full-single-door', { hingeSide: 'right', open: true }));
+  project.items.push(makeItem('full-three-drawer', { drawerRatios: [1, 2, 3], partEdits: { 'skirting-left': { z: 5 } } }));
+  const file = serializeProject(project);
+  assert.equal(JSON.parse(file).version, 7);
+  assert.deepEqual(parseProjectFile(file), project);
+});

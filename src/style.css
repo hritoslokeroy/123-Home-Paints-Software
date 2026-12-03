@@ -89,7 +89,7 @@ h1, h2, h3, p { margin: 0; }
 .model-card:hover .model-add { background: var(--accent); border-color: var(--accent); color: white; }
 .model-name, .model-size { display: block; padding: 0 7px; }
 .model-name { color: #39372d; margin-top: 7px; font-size: 10.7px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.semi-model .model-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; min-height: 2.5em; }
+.base-model .model-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; min-height: 2.5em; }
 .model-size { margin-top: 2px; color: #8d8677; font-size: 9.5px; white-space: nowrap; }
 .library-foot { display: flex; align-items: center; justify-content: center; gap: 7px; color: #827c6d; padding: 11px 6px; font-size: 10.5px; border-top: 1px solid var(--line); background: #faf8f3; }
 .empty-library { font-size: 12px; color: var(--muted); padding: 14px 0; }

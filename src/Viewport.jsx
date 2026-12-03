@@ -63,7 +63,7 @@ export function createThumbnails() {
   const camera = new T.OrthographicCamera(-1, 1, 0.78, -0.78, 0.01, 25);
   try {
     return Object.fromEntries(catalog.map(template => {
-      const item = makeItem(template.id, { elevation: 0, open: template.baseSection === 'SEMI' });
+      const item = makeItem(template.id, { elevation: 0, open: Boolean(template.baseSection) });
       const model = buildModel(item);
       scene.add(model);
       const center = new T.Vector3(0, item.height / 2000, 0);

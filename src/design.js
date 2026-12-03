@@ -8,7 +8,18 @@ export const finishes = [
   { id: 'charcoal', name: 'Charcoal', color: '#3f4341', kind: 'paint' },
 ];
 
+const fullBase = {
+  category: 'Base', baseSection: 'FULL', minHeight: 280, finish: 'walnut', caseFinish: 'ivory',
+  skirtingFinish: 'walnut', countertopOptional: true,
+};
+
 export const catalog = [
+  { ...fullBase, id: 'full-double-door', name: 'Double Door Cabinet', size: [800, 870, 560], doorBays: [2] },
+  { ...fullBase, id: 'full-single-door', name: 'Single Door Cabinet (L/R)', size: [450, 870, 560], doorBays: [1], reversibleHinge: true },
+  { ...fullBase, id: 'full-four-door', name: 'Four Door Cabinet', size: [1600, 870, 560], doorBays: [2, 2] },
+  { ...fullBase, id: 'full-three-door', name: 'Three Door Cabinet', size: [1200, 870, 560], doorBays: [1, 2] },
+  { ...fullBase, id: 'full-three-drawer', name: '3 Drawer Base Cabinet (X:Y:Z)', size: [600, 870, 560], minHeight: 630, drawerRatios: [1, 1, 2] },
+  { ...fullBase, id: 'full-two-drawer', name: '2 Drawer Base Cabinet (X:Y)', size: [600, 870, 560], minHeight: 510, drawerRatios: [1, 1] },
   { id: 'base', name: 'Base Cabinet', category: 'Base', size: [600, 900, 600], finish: 'olive', countertop: true },
   { id: 'drawer', name: 'Drawer Cabinet', category: 'Base', size: [600, 900, 600], finish: 'ivory', countertop: true },
   { id: 'wall', name: 'Wall Cabinet', category: 'Wall', size: [600, 700, 340], finish: 'oak', elevation: 1500 },
@@ -16,7 +27,7 @@ export const catalog = [
   { id: 'sink', name: 'Sink Cabinet', category: 'Base', size: [800, 900, 600], finish: 'olive', countertop: true },
   { id: 'island', name: 'Kitchen Island', category: 'Base', size: [1800, 920, 900], finish: 'walnut', countertop: true },
   { id: 'semi-single-frame', name: 'Single Door Frame (L/R)', category: 'Base', baseSection: 'SEMI', size: [450, 850, 50], minDepth: 40,
-    finish: 'walnut', caseFinish: 'ivory', frameDoors: 1 },
+    finish: 'walnut', caseFinish: 'ivory', frameDoors: 1, reversibleHinge: true },
   { id: 'semi-double-frame', name: 'Double Door Cabinet', category: 'Base', baseSection: 'SEMI', size: [800, 850, 50], minDepth: 40,
     finish: 'walnut', caseFinish: 'ivory', frameDoors: 2 },
   { id: 'semi-pullout', name: 'Narrow Pullout Cabinet', category: 'Base', baseSection: 'SEMI', size: [200, 850, 550],
@@ -40,7 +51,7 @@ export function makeItem(type, overrides = {}) {
   const model = catalogById[type];
   const [width, height, depth] = model.size;
   return {
-    id: crypto.randomUUID(), type, name: model.name, width, height, depth,
+    id: crypto.randomUUID(), type, name: model.baseSection === 'FULL' ? `Full ${model.name}` : model.name, width, height, depth,
     x: 0, z: 0, elevation: model.elevation ?? 0, rotation: 0,
     finish: model.finish, thickness: 18, ...overrides,
   };
@@ -79,7 +90,7 @@ export function cutParts(items) {
     const rows = new Map();
     for (const component of cabinetParts(item, template)) {
       if (!component.cut) continue;
-      const finish = component.style === 'slab' ? item.finish : template.caseFinish ?? item.finish;
+      const finish = component.style === 'slab' ? item.finish : component.material === 'skirting' ? template.skirtingFinish : template.caseFinish ?? item.finish;
       const [part, length, width, thickness, material = finishById[finish].name] = component.cut;
       const key = JSON.stringify([part, length, width, thickness, material]);
       const previous = rows.get(key);

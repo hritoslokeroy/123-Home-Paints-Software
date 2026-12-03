@@ -71,6 +71,40 @@ test('SEMI frames have clear openings and the single door can hinge on either si
   assert.equal(double.filter(part => part.openable).length, 2);
 });
 
+test('FULL cabinet doors keep their configured count and swing within their own bays', () => {
+  const doorAngles = {
+    'full-single-door': [-84], 'full-double-door': [-84, 84],
+    'full-three-door': [-84, -84, 84], 'full-four-door': [-84, 84, -84, 84],
+  };
+  for (const [type, angles] of Object.entries(doorAngles)) {
+    const item = makeItem(type, { width: 1200, open: true });
+    const parts = cabinetParts(item, catalogById[type]);
+    const doors = parts.filter(part => part.openable);
+    assert.deepEqual(doors.map(door => door.yaw), angles);
+    assert.ok(parts.some(part => part.id === 'back'));
+    assert.equal(parts.filter(part => part.cut?.[0] === 'Internal divider').length, doors.length > 2 ? 1 : 0);
+    assert.equal(parts.some(part => part.id === 'shelf-1'), doors.length <= 2);
+    assert.ok(doors.every(door => parts.find(part => part.parent === door.id)?.style === 'g-profile'));
+  }
+  const item = makeItem('full-single-door', { open: true, hingeSide: 'right' });
+  assert.equal(cabinetParts(item, catalogById[item.type]).find(part => part.openable).yaw, 84);
+});
+
+test('all six FULL models have a continuous wooden skirting and raised cabinet bottom', () => {
+  const types = ['full-single-door', 'full-double-door', 'full-three-door', 'full-four-door', 'full-two-drawer', 'full-three-drawer'];
+  for (const type of types) {
+    const item = makeItem(type);
+    const parts = cabinetParts(item, catalogById[type]);
+    for (const side of ['left', 'right', 'front', 'back']) {
+      const skirting = parts.find(part => part.id === `skirting-${side}`);
+      assert.equal(skirting.material, 'skirting', type);
+      assert.equal(skirting.position[1] - skirting.size[1] / 2, 0, type);
+    }
+    assert.equal(parts.find(part => part.id === 'bottom').position[1] - item.thickness / 2, 90, type);
+    assert.equal(parts.find(part => part.id === 'toe-kick'), undefined, type);
+  }
+});
+
 test('the narrow pullout moves its fascia and trays without adding feet', () => {
   const item = makeItem('semi-pullout');
   const parts = cabinetParts(item, catalogById[item.type]);

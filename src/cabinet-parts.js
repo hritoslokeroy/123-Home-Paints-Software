@@ -17,7 +17,7 @@ export function cabinetParts(item, template) {
   if (!hasCabinetParts(template)) return [];
   const { width: w, height: h, depth: d, thickness: t, type, open } = item;
   const island = type === 'island';
-  const toe = template.countertop || type === 'console' ? 90 : 0;
+  const toe = template.countertop || template.skirtingFinish || type === 'console' ? 90 : 0;
   const countertop = template.countertop || item.countertop ? countertopSettings(item) : null;
   const topThickness = countertop?.thickness ?? 0;
   const bodyHeight = h - toe - topThickness;
@@ -29,6 +29,15 @@ export function cabinetParts(item, template) {
   const sink = countertop && sinkEnabled(item);
   const sinkW = Math.min(w * 0.65, 550, innerWidth - 6);
   const sinkD = d * 0.60;
+  const bayHinges = template.doorBays?.flatMap(count => count === 2 ? [-1, 1] : [-1]);
+  const dividers = [];
+  if (template.doorBays) {
+    let doors = 0;
+    for (const bay of template.doorBays.slice(0, -1)) {
+      doors += bay;
+      dividers.push(w * (doors / bayHinges.length - 0.5));
+    }
+  }
   const parts = new Map();
 
   function add(id, name, position, options = {}) {
@@ -59,7 +68,7 @@ export function cabinetParts(item, template) {
         [t, bodyHeight, bodyDepth], ['Side panel', bodyHeight, bodyDepth, t]);
     }
     const topY = toe + bodyHeight - t / 2;
-    if (template.drawerRatios && !sink) {
+    if ((template.doorBays || template.drawerRatios) && !sink) {
       const railDepth = Math.min(75, Math.floor(bodyDepth / 4));
       for (const [side, sign] of [['front', 1], ['back', -1]]) {
         board('top-rail-' + side, 'Top rail (' + side + ')', [0, topY, bodyZ + sign * (bodyDepth - railDepth) / 2],
@@ -71,13 +80,39 @@ export function cabinetParts(item, template) {
     }
     board('bottom', 'Bottom panel', [0, toe + t / 2, bodyZ], [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t]);
     board('back', 'Back panel', [0, bodyY, -d / 2 + 3], [w, bodyHeight, 6], ['Back panel', bodyHeight, w, 6, 'Plywood'], { material: 'plywood' });
+    dividers.forEach((x, index) => {
+      const headroom = sink && Math.abs(x) - t / 2 < sinkW / 2 ? Math.max(t, 120 - topThickness) : t;
+      const height = bodyHeight - t - headroom;
+      board(`divider-${index + 1}`, `Divider ${index + 1}`, [x, toe + t + height / 2, bodyZ],
+        [t, height, bodyDepth], ['Internal divider', height, bodyDepth, t]);
+    });
   }
-  if (toe) {
+  if (template.skirtingFinish) {
+    const frontInset = Math.min(50, bodyDepth / 5);
+    const backInset = Math.min(12, bodyDepth / 8);
+    const width = w - 20;
+    const depth = bodyDepth - frontInset - backInset;
+    const z = bodyZ + (backInset - frontInset) / 2;
+    const material = { material: 'skirting' };
+    for (const [side, sign] of [['front', 1], ['back', -1]]) {
+      board(`skirting-${side}`, `Wooden skirting (${side})`, [0, toe / 2, z + sign * (depth - t) / 2],
+        [width, toe, t], ['Skirting front / back', width, toe, t], material);
+    }
+    const returnDepth = depth - 2 * t;
+    for (const [side, sign] of [['left', -1], ['right', 1]]) {
+      board(`skirting-${side}`, `Wooden skirting (${side})`, [sign * (width - t) / 2, toe / 2, z],
+        [t, toe, returnDepth], ['Skirting return', returnDepth, toe, t], material);
+    }
+    dividers.forEach((x, index) => {
+      board(`skirting-support-${index + 1}`, `Skirting support ${index + 1}`, [x, toe / 2, z],
+        [t, toe, returnDepth], ['Skirting support', returnDepth, toe, t], material);
+    });
+  } else if (toe) {
     board('toe-kick', 'Toe kick', [0, toe / 2, frontEdge - 50],
       [w, toe, t], ['Toe kick', w, toe, t], { material: 'dark' });
   }
 
-  const shelves = template.frameDoors || template.pullout || template.drawerRatios ? 0 : ({ drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1);
+  const shelves = template.frameDoors || template.pullout || template.drawerRatios || dividers.length ? 0 : ({ drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1);
   for (let i = 1; i <= shelves; i++) {
     const y = toe + t + i * (bodyHeight - 2 * t) / (shelves + 1);
     board('shelf-' + i, 'Shelf ' + i, [0, y, bodyZ - 7.5],
@@ -153,25 +188,27 @@ export function cabinetParts(item, template) {
       }
     }
   } else if (type !== 'shelf') {
-    const columns = template.frameDoors ?? (w > 620 ? 2 : 1);
+    const columns = bayHinges?.length ?? template.frameDoors ?? (w > 620 ? 2 : 1);
     const rows = type === 'tall' ? 2 : 1;
     const doorWidth = Math.floor(w / columns) - 4, doorHeight = Math.floor(bodyHeight / rows) - 4;
+    // Allow clearance for both the door and its edge pull at shared divider hinges.
+    const pivotDepth = bayHinges ? t / 2 + 15 : 0;
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < columns; col++) {
         const id = `door-${row + 1}-${col + 1}`;
         const section = rows === 1 ? '' : row === 0 ? 'Lower ' : 'Upper ';
-        const side = columns === 1 ? '' : col === 0 ? 'left ' : 'right ';
-        const label = section + side + 'door';
+        const side = columns === 2 ? (col === 0 ? 'left ' : 'right ') : '';
+        const label = section + side + 'door' + (columns > 2 ? ` ${col + 1}` : '');
         const name = label[0].toUpperCase() + label.slice(1);
-        const hinge = col === 0 && !(template.frameDoors === 1 && item.hingeSide === 'right') ? -1 : 1;
+        const hinge = template.reversibleHinge && item.hingeSide === 'right' ? 1 : bayHinges?.[col] ?? (col === 0 ? -1 : 1);
         const center = -hinge * doorWidth / 2;
         const x = (col + 0.5) * w / columns - w / 2 - center;
         const y = toe + (row + 0.5) * bodyHeight / rows;
-        board(id, name, [x, y, faceZ], [doorWidth, doorHeight, t],
+        board(id, name, [x, y, faceZ + pivotDepth], [doorWidth, doorHeight, t],
           ['Door', doorWidth, doorHeight, t],
-          { style: 'slab', center, yaw: open ? hinge * 100 : 0, openable: true });
+          { style: 'slab', center, centerZ: -pivotDepth, yaw: open ? hinge * (bayHinges ? 84 : 100) : 0, openable: true });
         if (template.category === 'Base' || type === 'console' || (type === 'tall' && row === 0)) {
-          add(id + '-handle', name + ' G-profile handle', [center, doorHeight / 2, t / 2],
+          add(id + '-handle', name + ' G-profile handle', [center, doorHeight / 2, t / 2 - pivotDepth],
             { parent: id, style: 'g-profile', length: doorWidth - 4 });
         } else {
           const handleX = center - hinge * Math.max(0, doorWidth / 2 - 76);

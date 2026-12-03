@@ -94,11 +94,15 @@ function Catalog({ onAdd, thumbnails }) {
     <div className="catalog-scroll">
       <div className="catalog-label"><span>{category === 'All' ? 'All models' : category === 'Base' ? 'Base cabinets' : category}</span><span>{filtered.length} models</span></div>
       <div className="model-grid">
-        {filtered.map(item => <button key={item.id} className={`model-card${item.baseSection === 'SEMI' ? ' semi-model' : ''}`} onClick={() => onAdd(item.id)} aria-label={`Add ${item.name}`}>
-          <span className="model-image">{thumbnails[item.id] ? <img src={thumbnails[item.id]} alt="" /> : <Box size={29} strokeWidth={1} />}<span className="model-add"><Plus size={13} /></span></span>
-          <span className="model-name">{item.name}</span>
-          <span className="model-size">{item.size[0]} × {item.size[2]} mm</span>
-        </button>)}
+        {filtered.map(item => {
+          const section = category === 'All' ? item.baseSection : undefined;
+          return <button key={item.id} className={`model-card${item.baseSection ? ' base-model' : ''}`} onClick={() => onAdd(item.id)}
+            aria-label={`Add ${item.name}${section ? ` (${section})` : ''}`}>
+            <span className="model-image">{thumbnails[item.id] ? <img src={thumbnails[item.id]} alt="" /> : <Box size={29} strokeWidth={1} />}<span className="model-add"><Plus size={13} /></span></span>
+            <span className="model-name">{item.name}</span>
+            <span className="model-size">{item.size[0]} × {item.size[2]} mm{section && ` · ${section}`}</span>
+          </button>;
+        })}
       </div>
       {!filtered.length && <p className="empty-library">No models match your search.</p>}
     </div>
@@ -255,7 +259,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
               min={field === 'height' ? (template.minHeight ?? (item.type === 'drawer' ? 450 : 220)) : field === 'depth' ? (template.minDepth ?? 180) : 180}
               max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
           </section>
-          {template.frameDoors === 1 && <section className="inspect-section">
+          {template.reversibleHinge && <section className="inspect-section">
             <FinishSelect label="Door hinge" options={{ left: { name: 'Left' }, right: { name: 'Right' } }}
               value={item.hingeSide ?? 'left'} onChange={hingeSide => updateItem(item.id, { hingeSide })} />
           </section>}
