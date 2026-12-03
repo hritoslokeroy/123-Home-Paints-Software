@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { beamFootprint, roomStructure } from '../room-structure.js';
 
 export function areaLight(center, across, along, normal, radiance) {
   return { center, across, along, normal, radiance, area: 4 * Math.hypot(...across) * Math.hypot(...along) };
@@ -44,10 +45,11 @@ export function addArchitecturalFixtures(studio, project, inside, ceiling) {
     return mesh;
   };
 
-  if (inside && h >= 2.35) {
+  if (inside && ceiling && h >= 2.35) {
     const drop = 0.135;
     const band = Math.min(0.46, Math.min(w, d) * 0.14);
-    const tray = h >= 2.45 && project.items.every(item => (item.elevation + item.height) / 1000 < h - drop);
+    const beams = roomStructure(project.room).beams.map(beam => beamFootprint(project.room, beam));
+    const tray = h >= 2.45 && !beams.length && project.items.every(item => (item.elevation + item.height) / 1000 < h - drop);
     if (tray) {
       const trim = ceiling.material;
       const ribbonColor = [11, 6.3, 3.15];
@@ -85,6 +87,8 @@ export function addArchitecturalFixtures(studio, project, inside, ceiling) {
     const y = h - (tray ? drop : 0) - 0.012;
     const x = w / 2 - band * 0.58, z = d / 2 - band * 0.58;
     for (const [sx, sz] of [[-x, -d * 0.17], [x, -d * 0.17], [-w * 0.21, -z], [w * 0.21, -z]]) {
+      if (beams.some(beam => Math.abs(sx * 1000 - beam.x) < beam.width / 2 + 58
+        && Math.abs(sz * 1000 - beam.z) < beam.depth / 2 + 58)) continue;
       add(new T.CylinderGeometry(0.058, 0.056, 0.012, 20), trim, sx, y + 0.006, sz);
       add(new T.CircleGeometry(0.044, 20), spot, sx, y - 0.0007, sz).rotation.x = Math.PI / 2;
       lights.push({ ...areaLight([sx, y - 0.0007, sz], [0.031, 0, 0], [0, 0, 0.031], down, spotColor), paired: true });

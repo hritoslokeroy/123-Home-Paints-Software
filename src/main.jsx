@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDownToLine, ArrowLeft, ArrowUpRight, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Crosshair, DoorClosed, DoorOpen, Folder, FolderOpen, Hand, Image, Layers3, Maximize, Minus,
+  ArrowDownToLine, Box, Camera, Check, ChevronDown, ChevronRight,
+  CircleHelp, ClipboardList, Copy, Crosshair, DoorClosed, DoorOpen, Folder, Hand, Image, Layers3, Maximize, Minus,
   MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Search, Settings2, Trash2, Undo2, X,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
@@ -10,7 +10,10 @@ import '@fontsource-variable/manrope';
 import { cabinetParts, hasCabinetParts, partOffset, partOffsetLimit } from './cabinet-parts';
 import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
-import { maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
+import { ColorField, FinishSelect, NumberField } from './EditorFields';
+import { Projects } from './Projects';
+import { RoomStructureControls } from './RoomStructureControls';
+import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
@@ -32,6 +35,10 @@ const outputTypes = {
 };
 const categories = ['All', 'Base', 'Wall', 'Tall', 'Appliances', 'Furniture'];
 const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
+const workspaceTabs = [['Design', 'Kitchen & Furniture', Box], ['Renders', 'Renders', Image], ['Cut list', 'Cut list', ClipboardList]];
+const roomTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
+const designTools = [['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ...roomTools];
+const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
 function loadProjects() {
   try {
@@ -63,35 +70,6 @@ function downloadOutput(kind, basename, content) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   download(url, file);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function NumberField({ label, value, onChange, min, max, unit = 'mm' }) {
-  const angle = unit === '°';
-  return <label className="number-field"><span>{label}</span><span className="number-input">
-    <input type="number" min={angle ? undefined : min} max={angle ? undefined : max} key={value} defaultValue={value} onBlur={event => {
-      const raw = event.currentTarget.value;
-      const number = Number(raw);
-      const next = raw === '' || !Number.isFinite(number) ? value
-        : angle ? normalizeRotation(number) : Math.min(max, Math.max(min, Math.round(number)));
-      event.currentTarget.value = next;
-      if (next !== value && Number.isFinite(next)) onChange(next);
-    }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-    <span>{unit}</span>
-  </span></label>;
-}
-
-function FinishSelect({ label, options, value, onChange }) {
-  return <label className="surface-field"><span>{label}</span>
-    <select className="select-input" value={value} onChange={event => onChange(event.target.value)}>
-      {Object.entries(options).map(([id, option]) => <option key={id} value={id}>{option.name}</option>)}
-    </select>
-  </label>;
-}
-
-function ColorField({ label, value, onChange }) {
-  return <label className="surface-color"><span>{label}</span>
-    <span><input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />{value.toUpperCase()}</span>
-  </label>;
 }
 
 function Catalog({ onAdd, thumbnails }) {
@@ -207,9 +185,32 @@ function RoomFinishes({ room, staged, updateRoom }) {
   </>;
 }
 
+function RoomDimensions({ room, updateRoom }) {
+  const area = (room.width * room.depth / 1e6).toFixed(1);
+  return <>
+    <div className="room-info"><strong>{area} m²</strong><span>Floor area</span></div>
+    <section className="inspect-section">
+      <h3>Room dimensions <span>mm</span></h3>
+      <div className="dimension-grid">{sizeFields.map(([field, label]) =>
+        <NumberField key={field} label={label} value={room[field]} min={field === 'height' ? 1800 : 2200}
+          max={field === 'height' ? 5000 : 12000} onChange={value => updateRoom({ [field]: value })} />)}</div>
+    </section>
+  </>;
+}
+
+function RoomSetup({ project, updateRoom }) {
+  return <aside className="inspector panel room-setup-panel">
+    <div className="panel-heading"><div className="panel-title"><Layers3 size={19} /><h2>Room setup</h2></div></div>
+    <div className="inspect-scroll">
+      <RoomDimensions room={project.room} updateRoom={updateRoom} />
+      <RoomStructureControls key={project.id} room={project.room} updateRoom={updateRoom} />
+      <RoomFinishes room={project.room} staged={project.staged} updateRoom={updateRoom} />
+    </div>
+  </aside>;
+}
+
 function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
-  const area = (room.width * room.depth / 1e6).toFixed(1);
   const focusLabel = hasCabinetParts(catalogById[item?.type]) ? 'Focus cabinet' : 'Focus selected object';
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
@@ -267,11 +268,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
         {project.items.map(object => <button className={item?.id === object.id ? 'active' : ''} key={object.id} onClick={() => select(object.id)}><Box size={13} /> {object.name}<ChevronRight size={13} /></button>)}
       </section>}
       {mode === 'Room' && <>
-        <div className="room-info"><strong>{area} m²</strong><span>Floor area</span></div>
-        <section className="inspect-section">
-          <h3>Room dimensions <span>mm</span></h3>
-          <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={room[field]} min={field === 'height' ? 1800 : 2200} max={field === 'height' ? 5000 : 12000} onChange={value => updateRoom({ [field]: value })} />)}</div>
-        </section>
+        <RoomDimensions room={room} updateRoom={updateRoom} />
         <RoomFinishes room={room} staged={project.staged} updateRoom={updateRoom} />
         {project.staged !== undefined && <section className="inspect-section">
           <h3>Room styling</h3>
@@ -308,11 +305,12 @@ function App() {
   const [tool, setTool] = useState('select');
   const [snap, setSnap] = useState(true);
   const [zoom, setZoom] = useState(100);
-  const [section, setSection] = useState('Design');
+  const [section, setSection] = useState('Projects');
   const [dirty, setDirty] = useState(false);
   const [history, setHistory] = useState({ past: [], future: [] });
   const [dialog, setDialog] = useState(null);
   const [name, setName] = useState('');
+  const [clientName, setClientName] = useState('');
   const [thumbnails, setThumbnails] = useState({});
   const [renders, setRenders] = useState([]);
   const [shownRender, setShownRender] = useState(null);
@@ -328,6 +326,9 @@ function App() {
   const activeRender = useRef(null);
   const projectFileInput = useRef(null);
   const noticeTimer = useRef(null);
+  const projectsPage = section === 'Projects';
+  const roomSetup = section === 'Room';
+  const kitchen = !projectsPage && !roomSetup;
   const item = project.items.find(entry => entry.id === selected);
   const components = useMemo(() => item ? cabinetParts(item, catalogById[item.type]) : [], [item]);
   const editingParts = Boolean(item && partEdit?.itemId === item.id);
@@ -336,15 +337,16 @@ function App() {
   const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
   const projectRenders = renders.filter(render => render.project === project.id);
   const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
-  const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+  const slug = fileSlug(project.name);
 
   useEffect(() => {
+    if (!kitchen || Object.keys(thumbnails).length) return;
     const timer = setTimeout(() => {
       try { setThumbnails(createThumbnails()); }
       catch { /* The catalog keeps its icons when WebGL is unavailable. */ }
     }, 100);
     return () => clearTimeout(timer);
-  }, []);
+  }, [kitchen, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
 
   useEffect(() => {
@@ -579,11 +581,44 @@ function App() {
     setPartEdit(null);
     setInspectorMode('Object');
     setView('3D');
-    setTool('select');
+    setTool('orbit');
     setCutFilter('all');
-    setSection('Design');
+    setSection('Room');
     setDialog(null);
     setDirty(true);
+  }
+
+  function showRoomSetup() {
+    setPartEdit(null);
+    setTool(view === '3D' ? 'orbit' : 'pan');
+    setSection('Room');
+  }
+
+  function enterKitchen() {
+    setView('3D');
+    setTool('select');
+    setSection('Design');
+  }
+
+  function showProjectForm(create) {
+    setName(create ? '' : project.name);
+    setClientName(create ? '' : project.clientName ?? '');
+    setDialog(create ? 'create' : 'details');
+  }
+
+  function saveProjectDetails(event) {
+    event.preventDefault();
+    const projectName = name.trim(), client = clientName.trim();
+    if (!projectName) return;
+    if (dialog === 'create') {
+      openProject(emptyProject(projectName, client), true);
+    } else {
+      const { clientName: previousClient, ...current } = projectRef.current;
+      if (projectName !== current.name || client !== (previousClient ?? '')) {
+        updateProject({ ...current, name: projectName, ...(client && { clientName: client }) });
+      }
+      setDialog(null);
+    }
   }
 
   function openRenderDialog() {
@@ -626,12 +661,17 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       if (command && key === 's') { event.preventDefault(); save(); return; }
       if (command && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if (command && key === 'y') { event.preventDefault(); redo(); return; }
+      if (roomSetup && !command && !event.altKey) {
+        if (key === 'f') viewport.current?.reset();
+        if (key === 'h') chooseTool('pan');
+        if (key === 'r' && view === '3D') chooseTool('orbit');
+      }
       if (section !== 'Design' || event.altKey) return;
       if (command && key === 'c' && !event.shiftKey && item && !editingParts && window.getSelection()?.isCollapsed !== false) {
         event.preventDefault();
@@ -660,45 +700,60 @@ function App() {
     return () => window.removeEventListener('keydown', shortcuts);
   });
 
-  return <div className="app">
+  return <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : ''}`}>
     <header className="topbar">
-      <button className="brand" onClick={() => setDialog('projects')} title="Open projects">
+      <button className="brand" onClick={() => setSection('Projects')} title="My projects">
         <span className="brand-symbol"><Box size={22} strokeWidth={1.75} /></span><span><strong>123 Home</strong><small>VISUALIZER</small></span>
       </button>
-      <div className="project-crumb"><button className="project-folder" aria-label="My projects" title="My projects" onClick={() => setDialog('projects')}><Folder size={16} /></button><ChevronRight size={13} /><button className="project-name" onClick={() => { setName(project.name); setDialog('rename'); }}>{project.name}<ChevronDown size={13} /></button></div>
-      <div className="header-actions">
-        <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
-        <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
-        <button className="button primary" onClick={openRenderDialog}><Camera size={17} /> Render</button>
-      </div>
+      {!projectsPage && <>
+        <div className="project-crumb">
+          <button className="project-folder" aria-label="My projects" title="My projects" onClick={() => setSection('Projects')}><Folder size={16} /></button>
+          <ChevronRight size={13} />
+          <button className="project-name" title="Edit project details" onClick={() => showProjectForm(false)}><span>{project.name}</span><ChevronDown size={13} /></button>
+          {project.clientName && <span className="project-client" title={project.clientName}>{project.clientName}</span>}
+        </div>
+        <div className="header-actions">
+          <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
+          <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
+          {roomSetup
+            ? <button className="button primary kitchen-entry" onClick={enterKitchen}><Box size={17} /> Kitchen &amp; Furniture <ChevronRight size={16} /></button>
+            : <button className="button primary" onClick={openRenderDialog}><Camera size={17} /> Render</button>}
+        </div>
+      </>}
     </header>
-    <nav className="workspace-nav" aria-label="Workspace">
-      <div className="workspace-label"><span></span> Kitchen workspace</div>
+    {projectsPage ? <Projects projects={library.projects} open={openProject} create={() => showProjectForm(true)} importFile={openProjectFile}
+      exportFile={entry => saveOutput('project', `${fileSlug(entry.name)}-project`, serializeProject(entry))} /> : <>
+    {kitchen && <nav className="workspace-nav" aria-label="Workspace">
+      <button className="room-link" onClick={showRoomSetup}><Layers3 size={16} /> Room setup</button>
       <div className="workspace-tabs">
-        {[['Design', Box], ['Renders', Image], ['Cut list', ClipboardList]].map(([label, Icon]) => <button key={label} className={section === label ? 'active' : ''} aria-current={section === label ? 'page' : undefined} onClick={() => setSection(label)}><Icon size={16} /><span>{label}</span></button>)}
+        {workspaceTabs.map(([key, label, Icon]) => <button key={key} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} onClick={() => setSection(key)}><Icon size={16} /><span>{label}</span></button>)}
       </div>
       <button className="help-link" onClick={() => setDialog('help')}><CircleHelp size={16} /><span>Shortcuts</span></button>
-    </nav>
-    <main className={section === 'Design' ? 'editor' : 'workspace-page'}>
-      <div className={section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
-        <Catalog onAdd={add} thumbnails={thumbnails} />
+    </nav>}
+    <main className={roomSetup || section === 'Design' ? 'editor' : 'workspace-page'}>
+      <div className={roomSetup ? 'design-layout room-layout' : section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
+        {kitchen && <Catalog onAdd={add} thumbnails={thumbnails} />}
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
-            view={view} tool={tool} snap={snap} onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
+            view={view} tool={tool} snap={snap} roomSetup={roomSetup} onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
           <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div><IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} /></div>
           <div className="tool-dock" aria-label="Viewport tools">
-            {[['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']].map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={(view === '2D' && value === 'orbit') || (editingParts && value === 'rotate')} onClick={() => chooseTool(value)} />)}
+            {(roomSetup ? roomTools : designTools).map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={(view === '2D' && value === 'orbit') || (editingParts && value === 'rotate')} onClick={() => chooseTool(value)} />)}
           </div>
           {view === '3D' && <button className="view-cube" onClick={() => viewport.current?.reset()} title="Reset perspective" aria-label="Reset perspective"><span className="cube-top">TOP</span><span className="cube-left">FRONT</span><span className="cube-right">RIGHT</span></button>}
           <div className="viewport-bottom">
-            <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(value => <button key={value} className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => { setView(value); if (value === '2D' && tool === 'orbit') setTool('select'); }}>{value === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{value}</button>)}</div>
+            <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(value => <button key={value} className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => {
+              setView(value);
+              if (roomSetup) setTool(value === '3D' ? 'orbit' : 'pan');
+              else if (value === '2D' && tool === 'orbit') setTool('select');
+            }}>{value === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{value}</button>)}</div>
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
+        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
           editing: editingParts, components, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
-        }} />
+        }} />}
       </div>
       {section === 'Renders' && <article className="output">
         <div className="output-heading"><div><h1>Renders</h1><p>{project.name}</p></div><button className="button primary" onClick={openRenderDialog}><Camera size={17} /> New render</button></div>
@@ -720,30 +775,28 @@ function App() {
         <div className="cut-table"><div className="cut-filters"><span>Panel schedule</span><select className="select-input" aria-label="Filter cut list by module" value={cutFilter} onChange={event => setCutFilter(event.target.value)}><option value="all">All modules</option>{project.items.filter(entry => parts.some(part => part.id === entry.id)).map((entry, index) => <option key={entry.id} value={entry.id}>{index + 1}. {entry.name}</option>)}</select></div>
           <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
             {visibleParts.map(part => <tr key={`${part.id}:${part.part}`}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
-            {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet in Design to generate its panel dimensions.</td></tr>}
+            {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet in Kitchen &amp; Furniture to generate its panel dimensions.</td></tr>}
           </tbody></table></div>
         </div>
         <p className="cut-note"><Ruler size={15} /> Verify panel estimates against your joinery, edge banding, hardware, cutouts, and site measurements before fabrication.</p>
       </article>}
     </main>
-    <footer className="status-bar"><div><span className="status-mark"></span> {project.items.length} objects <span className="status-divider"></span> {project.room.width} × {project.room.depth} mm</div><div><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span><Ruler size={14} /> Millimeters</div></footer>
+    <footer className="status-bar">
+      <div><span className="status-mark"></span>{kitchen && <>{project.items.length} objects <span className="status-divider"></span></>}{project.room.width} × {project.room.depth} mm</div>
+      <div>{kitchen && <><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span></>}<Ruler size={14} /> Millimeters</div>
+    </footer>
+    </>}
+    {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
     {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
-    {dialog === 'projects' && <Modal title="My projects" onClose={() => setDialog(null)}>
-      <div className="project-list">{library.projects.map(entry => <button key={entry.id} onClick={() => openProject(entry)}><span className="project-list-icon"><Folder size={19} /></span><span><strong>{entry.name}</strong><small>{entry.items.length} objects</small></span>{entry.id === project.id ? <Check size={17} /> : <ArrowUpRight size={17} />}</button>)}</div>
-      <div className="project-file-actions">
-        <button className="button primary" onClick={() => { setName(''); setDialog('create'); }}><Plus size={17} /> New project</button>
-        <button className="button secondary" onClick={openProjectFile}><FolderOpen size={16} /> Open project file</button>
-        <button className="button secondary" onClick={() => saveOutput('project', `${slug}-project`, serializeProject(project))}><ArrowDownToLine size={16} /> Export current project</button>
-      </div>
-      {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
-    </Modal>}
-    {(dialog === 'create' || dialog === 'rename') && <Modal title={dialog === 'create' ? 'New project' : 'Rename project'} onClose={() => setDialog(null)}>
-      <form className="modal-form" onSubmit={event => {
-        event.preventDefault();
-        if (!name.trim()) return;
-        if (dialog === 'create') openProject(emptyProject(name.trim()), true);
-        else { updateProject({ ...project, name: name.trim() }); setDialog(null); }
-      }}><label>Project name<input value={name} required maxLength={70} autoFocus onChange={event => setName(event.target.value)} placeholder="e.g. Garden Apartment Kitchen" /></label><div className="modal-actions"><button type="button" className="button secondary" onClick={() => setDialog('projects')}><ArrowLeft size={15} /> Projects</button><button type="submit" className="button primary">{dialog === 'create' ? 'Create project' : 'Save name'}</button></div></form>
+    {(dialog === 'create' || dialog === 'details') && <Modal title={dialog === 'create' ? 'New project' : 'Project details'} onClose={() => setDialog(null)}>
+      <form className="modal-form" onSubmit={saveProjectDetails}>
+        <label>Project name<input value={name} required maxLength={70} autoFocus onChange={event => setName(event.target.value)} /></label>
+        <label><span>Client name <span className="field-optional">Optional</span></span><input value={clientName} maxLength={maxClientNameLength} onChange={event => setClientName(event.target.value)} /></label>
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={() => setDialog(null)}>Cancel</button>
+          <button type="submit" className="button primary">{dialog === 'create' ? 'Create project' : 'Save details'}</button>
+        </div>
+      </form>
     </Modal>}
     {dialog === 'render' && <Modal title={renderProgress ? 'Rendering image' : 'Render scene'} onClose={closeRenderDialog}>
       {renderProgress ? <div className="render-progress">

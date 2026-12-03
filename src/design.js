@@ -59,8 +59,8 @@ export function sampleProject() {
   };
 }
 
-export function emptyProject(name) {
-  return { id: crypto.randomUUID(), name, room: { ...defaultRoom }, items: [], staged: false };
+export function emptyProject(name, clientName = '') {
+  return { id: crypto.randomUUID(), name, room: { ...defaultRoom }, items: [], staged: false, ...(clientName && { clientName }) };
 }
 
 export function cutParts(items) {

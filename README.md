@@ -10,6 +10,14 @@ Run the downloaded setup program, choose an installation folder, and open **123 
 
 The current build is unsigned, so Windows may display an unknown publisher prompt. The app stores its project library and render gallery under `%APPDATA%\123 Home Visualizer` for the current Windows account.
 
+## Projects and room setup
+
+**My projects** shows saved designs with floor plan thumbnails. Use the search field to find a project by its name or client. Choose **New project** to enter a project name and an optional client name. Click the project name in the editor header to edit those details.
+
+Every project opens in **Room setup**. Start with an editable rectangular room. Set its dimensions, choose which perimeter walls to keep, and add interior walls if needed. Enable the floor and ceiling and use **Add beam** to set a beam's direction, width, drop, and offset. Check your layout in **2D** or **3D**, then choose **Kitchen & Furniture** to add cabinets and other models. Use **Room setup** from the design workspace to edit the room again.
+
+Projects save automatically on the computer. Use the download icon on a project card to export a `.123hv` file, or choose **Open project file** to import one. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
+
 ## Design, render, and export
 
 1. Choose a model from the library or on the canvas. Press **F** to focus the viewport on the selected model and **Ctrl+C** to duplicate it. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
@@ -20,8 +28,6 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 6. Open **Cut list** to review the panel schedule and export a CSV. The countertop row uses the selected stone and slab dimensions. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
 
 Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors use aluminium G-profile handles fitted along the top edge of each front.
-
-Projects save automatically on the computer. From **My projects**, choose **Export current project** to save a `.123hv` file and **Open project file** to open it. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
 
 ## CPU rendering
 

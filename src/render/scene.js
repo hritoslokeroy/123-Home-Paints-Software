@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { buildModel, buildRoom, disposeModel, renderGeometry, roomWindow } from '../models.js';
-import { wallIsVisible } from '../viewport-math.js';
+import { insideRoom, wallIsVisible } from '../viewport-math.js';
 import { addArchitecturalFixtures, areaLight, litSurface, underCabinetLights } from './fixtures.js';
 import { surfaceDetails } from './materials.js';
 import gardenImage from './garden.webp?inline';
@@ -124,13 +124,13 @@ export async function buildRenderScene(project, camera, lighting) {
   const architectural = lighting === 'Architectural' && !camera.plan;
   const studio = new T.Group();
   const shell = buildRoom(room, staged);
-  const eye = { x: camera.eye[0], z: camera.eye[2] };
-  const inside = !camera.plan && Math.abs(eye.x) < room.width / 2000 && Math.abs(eye.z) < room.depth / 2000
-    && camera.eye[1] < room.height / 1000;
+  const eye = { x: camera.eye[0], y: camera.eye[1], z: camera.eye[2] };
+  const inside = !camera.plan && insideRoom(room, eye);
   for (const wall of shell.getObjectsByProperty('name', 'room-wall')) {
     wall.visible = wallIsVisible(wall.userData.wall, eye, camera.plan);
   }
   for (const pendant of shell.getObjectsByProperty('name', 'pendant')) pendant.visible = !camera.plan;
+  for (const beam of shell.getObjectsByProperty('name', 'ceiling-beam')) beam.visible = !camera.plan;
   studio.add(shell);
   for (const item of items) studio.add(buildModel(item));
   const ground = new T.Mesh(new T.PlaneGeometry(100, 100), new T.MeshStandardMaterial({ color: '#bdb4a6', roughness: 1 }));
@@ -138,12 +138,10 @@ export async function buildRenderScene(project, camera, lighting) {
   ground.position.y = -0.148;
   ground.userData.studioFloor = true;
   studio.add(ground);
-  let ceiling;
-  if (inside) {
-    ceiling = new T.Mesh(new T.BoxGeometry(room.width / 1000, 0.06, room.depth / 1000),
-      new T.MeshStandardMaterial({ color: '#efeadf', roughness: 0.91 }));
-    ceiling.position.y = room.height / 1000 + 0.03;
-    studio.add(ceiling);
+  const ceiling = shell.getObjectByName('room-ceiling');
+  if (ceiling) {
+    ceiling.visible = inside;
+    if (inside) ceiling.material = ceiling.material.clone();
   }
   try {
     const windowView = shell.getObjectByName('window-view');
@@ -179,6 +177,6 @@ export async function buildRenderScene(project, camera, lighting) {
     });
     for (const material of fixtures) material.dispose();
     ground.material.dispose();
-    ceiling?.material.dispose();
+    if (inside) ceiling?.material.dispose();
   }
 }

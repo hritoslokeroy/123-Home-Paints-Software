@@ -1,15 +1,18 @@
 import { catalogById, finishById } from './design.js';
 import { partOffsetLimit } from './cabinet-parts.js';
+import { perimeterWallNames, structureLimits } from './room-structure.js';
 import { countertopMaterials, countertopOverhangLimit, floorMaterials, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
 const format = '123-home-visualizer';
 const originalVersion = 1;
 const cabinetPartsVersion = 2;
 const finishesVersion = 3;
+const roomSetupVersion = 4;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
 export const maxProjectFileBytes = 8 * 1024 * 1024;
+export const maxClientNameLength = 100;
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
@@ -25,7 +28,8 @@ export function serializeProject(project) {
     || !['oak', 'stone'].includes(room.flooring)
     || project.items.some(item => item.countertop !== undefined || item.sink !== undefined
       || item.rotationX !== undefined || item.rotationZ !== undefined);
-  const version = hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
+  const hasRoomSetup = project.clientName !== undefined || room.structure !== undefined;
+  const version = hasRoomSetup ? roomSetupVersion : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
 
@@ -57,6 +61,39 @@ function readRoomFinishes(room) {
   return result;
 }
 
+function readRoomStructure(structure) {
+  const invalid = () => new Error('The project contains invalid room structure settings.');
+  if (!isRecord(structure) || !isRecord(structure.perimeter) || typeof structure.floor !== 'boolean'
+    || typeof structure.ceiling !== 'boolean' || !between(structure.wallThickness, ...structureLimits.thickness)
+    || !Array.isArray(structure.partitions) || !Array.isArray(structure.beams)) throw invalid();
+  const perimeter = {};
+  for (const side of Object.keys(perimeterWallNames)) {
+    if (typeof structure.perimeter[side] !== 'boolean') throw invalid();
+    perimeter[side] = structure.perimeter[side];
+  }
+  const ids = new Set();
+  function readId(entry) {
+    if (!isRecord(entry) || !isId(entry.id) || ids.has(entry.id)) throw invalid();
+    ids.add(entry.id);
+  }
+  const partitions = structure.partitions.map(entry => {
+    readId(entry);
+    const { id, x, z, length, thickness, angle } = entry;
+    if (!between(x, ...structureLimits.position) || !between(z, ...structureLimits.position)
+      || !between(length, ...structureLimits.wallLength) || !between(thickness, ...structureLimits.thickness)
+      || !between(angle, 0, 359)) throw invalid();
+    return { id, x, z, length, thickness, angle };
+  });
+  const beams = structure.beams.map(entry => {
+    readId(entry);
+    const { id, axis, width, drop, offset } = entry;
+    if (!['x', 'z'].includes(axis) || !between(width, ...structureLimits.beamWidth)
+      || !between(drop, ...structureLimits.beamDrop) || !between(offset, ...structureLimits.position)) throw invalid();
+    return { id, axis, width, drop, offset };
+  });
+  return { perimeter, wallThickness: structure.wallThickness, floor: structure.floor, ceiling: structure.ceiling, partitions, beams };
+}
+
 function readPartEdits(edits) {
   const invalid = () => new Error('The project contains an invalid cabinet part edit.');
   if (!isRecord(edits)) throw invalid();
@@ -83,13 +120,16 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
   if (!isRecord(project) || !isId(project.id) || !isName(project.name) ||
       !Array.isArray(project.items) || typeof project.staged !== 'boolean') {
     throw new Error('The project is missing required information.');
+  }
+  if (project.clientName !== undefined && (typeof project.clientName !== 'string' || project.clientName.length > maxClientNameLength)) {
+    throw new Error('The project contains an invalid client name.');
   }
 
   const { room } = project;
@@ -130,5 +170,10 @@ export function parseProjectFile(text) {
     return result;
   });
 
-  return { id: project.id, name: project.name, room: readRoomFinishes(room), items, staged: project.staged };
+  const resolvedRoom = readRoomFinishes(room);
+  if (room.structure !== undefined) resolvedRoom.structure = readRoomStructure(room.structure);
+  return {
+    id: project.id, name: project.name, room: resolvedRoom, items, staged: project.staged,
+    ...(project.clientName !== undefined && { clientName: project.clientName }),
+  };
 }

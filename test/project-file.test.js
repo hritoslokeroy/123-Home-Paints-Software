@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sampleProject } from '../src/design.js';
 import { parseProjectFile, serializeProject } from '../src/project-file.js';
+import { roomStructure } from '../src/room-structure.js';
 
 test('a project file preserves room, cabinet settings, placement, and finish', () => {
   const project = sampleProject();
@@ -53,4 +54,22 @@ test('a project file keeps countertop, sink, surface finish and three-axis setti
   assert.deepEqual(parseProjectFile(serialized), project);
   base.countertop.right = -5;
   assert.throws(() => parseProjectFile(serializeProject(project)), /invalid countertop/);
+});
+
+test('a project file keeps client details and room geometry alongside cabinets', () => {
+  const project = sampleProject();
+  project.clientName = 'Ananya Sen';
+  const initial = roomStructure(project.room);
+  project.room.structure = {
+    ...initial, wallThickness: 175, floor: false, ceiling: false,
+    perimeter: { ...initial.perimeter, right: false },
+    partitions: [{ id: 'wall-1', length: 1500, thickness: 100, x: -300, z: 400, angle: 45 }],
+    beams: [{ id: 'beam-1', axis: 'z', width: 200, drop: 240, offset: 650 }],
+  };
+  const serialized = serializeProject(project);
+  assert.equal(JSON.parse(serialized).version, 4);
+  assert.deepEqual(parseProjectFile(serialized), project);
+
+  project.room.structure.beams[0].axis = 'y';
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid room structure/);
 });

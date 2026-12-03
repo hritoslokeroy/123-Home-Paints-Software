@@ -8,8 +8,9 @@ export function perspectiveFitDistance(room, direction, fov, aspect) {
   const vertical = new Vector3().crossVectors(direction, right);
   const halfFov = Math.tan(MathUtils.degToRad(fov / 2)) * 0.88;
   const targetHeight = room.height * 0.00041;
-  const halfWidth = room.width / 2000 + 0.12;
-  const halfDepth = room.depth / 2000 + 0.12;
+  const thickness = (room.structure?.wallThickness ?? 120) / 1000;
+  const halfWidth = room.width / 2000 + thickness;
+  const halfDepth = room.depth / 2000 + thickness;
   const corner = new Vector3();
   let distance = 0;
   for (const x of [-halfWidth, halfWidth]) {
@@ -23,6 +24,11 @@ export function perspectiveFitDistance(room, direction, fov, aspect) {
     }
   }
   return distance;
+}
+
+export function insideRoom(room, eye) {
+  return Math.abs(eye.x) < room.width / 2000 && Math.abs(eye.z) < room.depth / 2000
+    && eye.y >= 0 && eye.y < room.height / 1000;
 }
 
 export function wallIsVisible({ axis, boundary, side }, eye, plan = false) {

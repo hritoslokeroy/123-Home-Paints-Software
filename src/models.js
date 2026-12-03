@@ -2,6 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { catalogById, finishById } from './design.js';
 import { cabinetParts, partOffset } from './cabinet-parts.js';
+import { beamFootprint, roomStructure } from './room-structure.js';
 import { countertopMaterials, floorMaterials, wallTileLayouts, wallTileSettings, wallTileTextures } from './surface-options.js';
 import { modelEuler } from './viewport-math.js';
 
@@ -411,7 +412,7 @@ function plant(group, x, y, z, scale = 1) {
 
 export function roomWindow(room, staged) {
   const w = m(room.width), d = m(room.depth), h = m(room.height);
-  if (!staged || h <= 1.8) return null;
+  if (!staged || h <= 1.8 || room.structure?.perimeter?.back === false) return null;
   return {
     x: w * 0.235, y: Math.min(h - 0.60, 1.83), z: -d / 2,
     width: Math.min(w * 0.32, 1.7), height: Math.min(1, h * 0.36),
@@ -421,55 +422,76 @@ export function roomWindow(room, staged) {
 export function buildRoom(room, staged) {
   const group = new T.Group();
   const w = m(room.width), d = m(room.depth), h = m(room.height);
+  const structure = roomStructure(room);
+  const thickness = m(structure.wallThickness);
   const left = -w / 2, back = -d / 2;
   const wall = standard(room.wallColor ?? '#ddd8ca');
   const plaster = standard(room.wallColor ?? '#e7dfcd');
   const trim = standard('#f3e8d1');
   const dark = standard('#48483b');
   const opening = roomWindow(room, staged);
-  function addWall(axis, boundary, side, material, windowOpening = null) {
+  function addWall(id, axis, boundary, side, material, windowOpening = null) {
+    if (!structure.perimeter[id]) return null;
     const wallGroup = new T.Group();
     wallGroup.name = 'room-wall';
-    wallGroup.userData.wall = { axis, boundary, side };
+    wallGroup.userData.wall = { id, axis, boundary, side };
     group.add(wallGroup);
     if (axis === 'x') {
-      box(wallGroup, 0.12, h, d + 0.24, boundary + side * 0.06, h / 2, 0, material);
+      box(wallGroup, thickness, h, d + 2 * thickness, boundary + side * thickness / 2, h / 2, 0, material);
       box(wallGroup, 0.026, 0.09, d, boundary - side * 0.012, 0.048, 0, trim);
     } else {
-      const center = boundary + side * 0.06;
+      const center = boundary + side * thickness / 2;
       if (windowOpening) {
         const { x, y, width, height } = windowOpening;
         const bottom = y - height / 2, top = y + height / 2;
         const start = x - width / 2, end = x + width / 2;
-        box(wallGroup, w, bottom, 0.12, 0, bottom / 2, center, material);
-        box(wallGroup, w, h - top, 0.12, 0, (h + top) / 2, center, material);
-        box(wallGroup, start + w / 2, height, 0.12, (start - w / 2) / 2, y, center, material);
-        box(wallGroup, w / 2 - end, height, 0.12, (end + w / 2) / 2, y, center, material);
+        box(wallGroup, w, bottom, thickness, 0, bottom / 2, center, material);
+        box(wallGroup, w, h - top, thickness, 0, (h + top) / 2, center, material);
+        box(wallGroup, start + w / 2, height, thickness, (start - w / 2) / 2, y, center, material);
+        box(wallGroup, w / 2 - end, height, thickness, (end + w / 2) / 2, y, center, material);
       } else {
-        box(wallGroup, w, h, 0.12, 0, h / 2, center, material);
+        box(wallGroup, w, h, thickness, 0, h / 2, center, material);
       }
       box(wallGroup, w, 0.09, 0.027, 0, 0.048, boundary - side * 0.012, trim);
     }
     return wallGroup;
   }
-  box(group, w + 0.15, 0.14, d + 0.14, 0, -0.075, 0, standard('#97826b'));
-  box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room)).name = 'room-floor';
-  const leftWall = addWall('x', left, -1, wall);
-  const backWall = addWall('z', back, -1, plaster, opening);
-  const rightWall = addWall('x', -left, 1, wall);
-  const frontWall = addWall('z', -back, 1, plaster);
+  if (structure.floor) {
+    box(group, w + 0.15, 0.14, d + 0.14, 0, -0.075, 0, standard('#97826b'));
+    box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room)).name = 'room-floor';
+  }
+  if (structure.ceiling) {
+    box(group, w, 0.06, d, 0, h + 0.03, 0, standard('#efeadf', 0.91)).name = 'room-ceiling';
+    const beamMaterial = standard('#ded6c8', 0.84);
+    for (const beam of structure.beams) {
+      const span = beamFootprint(room, beam);
+      const mesh = box(group, m(span.width), m(beam.drop), m(span.depth), m(span.x), h - m(beam.drop) / 2, m(span.z), beamMaterial);
+      mesh.name = 'ceiling-beam';
+      mesh.userData.structureId = beam.id;
+    }
+  }
+  for (const partition of structure.partitions) {
+    const mesh = box(group, m(partition.length), h, m(partition.thickness), m(partition.x), h / 2, m(partition.z), wall);
+    mesh.name = 'partition-wall';
+    mesh.userData.structureId = partition.id;
+    mesh.rotation.y = T.MathUtils.degToRad(partition.angle);
+  }
+  const leftWall = addWall('left', 'x', left, -1, wall);
+  const backWall = addWall('back', 'z', back, -1, plaster, opening);
+  const rightWall = addWall('right', 'x', -left, 1, wall);
+  const frontWall = addWall('front', 'z', -back, 1, plaster);
   const tiles = wallTileSettings(room, staged);
   const layout = wallTileLayouts[tiles.layout];
-  if (layout?.width) {
+  if (layout?.width && group.getObjectByName('room-wall')) {
     const texture = wallTileTextures[tiles.texture];
     const material = new T.MeshStandardMaterial({
       color: tiles.color, map: tileTexture(tiles.texture, layout.staggered), roughness: texture.roughness,
     });
     material.userData.renderSurface = texture.surface;
-    addBacksplash(backWall, w, layout, material, opening);
-    addBacksplash(leftWall, d, layout, material);
-    addBacksplash(rightWall, d, layout, material);
-    addBacksplash(frontWall, w, layout, material);
+    if (backWall) addBacksplash(backWall, w, layout, material, opening);
+    if (leftWall) addBacksplash(leftWall, d, layout, material);
+    if (rightWall) addBacksplash(rightWall, d, layout, material);
+    if (frontWall) addBacksplash(frontWall, w, layout, material);
   }
   if (!staged) return group;
   const oak = wood('oak');
@@ -477,12 +499,15 @@ export function buildRoom(room, staged) {
   const decor = new T.Group();
   decor.name = 'staging';
   group.add(decor);
+  const accessories = new T.Group();
+  accessories.name = 'staging';
+  backWall?.add(accessories);
   if (opening) {
     const { x: windowX, y: windowY, width: windowW, height: windowH } = opening;
     const landscape = new T.MeshBasicMaterial({ map: landscapeTexture() });
     const view = new T.Mesh(new T.PlaneGeometry(windowW + 0.42, windowH + 0.35), landscape);
     view.name = 'window-view';
-    view.position.set(windowX, windowY, back - 0.155);
+    view.position.set(windowX, windowY, back - thickness - 0.035);
     backWall.add(view);
     for (const s of [-1, 1]) {
       box(backWall, 0.046, windowH + 0.075, 0.035, windowX + s * (windowW / 2 + 0.022), windowY, back + 0.018, trim);
@@ -492,25 +517,27 @@ export function buildRoom(room, staged) {
     }
     box(backWall, 0.028, windowH, 0.04, windowX, windowY, back + 0.071, dark);
     box(backWall, windowW + 0.20, 0.039, 0.13, windowX, windowY - windowH / 2 - 0.03, back + 0.064, trim);
-    plant(backWall, windowX + windowW * 0.37, windowY - windowH / 2, back + 0.115, 0.86);
+    plant(accessories, windowX + windowW * 0.37, windowY - windowH / 2, back + 0.115, 0.86);
     const hoodX = -w * 0.148;
-    box(backWall, 0.35, Math.min(h - 1.76, 0.71), 0.22, hoodX, Math.min(h, 2.47) / 2 + 0.88, back + 0.13, standard('#574e3f'));
-    box(backWall, 0.79, 0.135, 0.43, hoodX, 1.76, back + 0.215, dark, true);
-    box(backWall, 0.62, 0.016, 0.26, hoodX, 1.69, back + 0.24, standard('#827665'));
-    for (const x of [-0.40, 0.81]) {
-      const fixture = new T.Group();
-      fixture.name = 'pendant';
-      decor.add(fixture);
-      tube(fixture, [[x, h, -0.065], [x, h - 0.45, -0.065]], 0.008, brass);
-      const shade = radial(fixture, 0.065, 0.233, 0.155, x, h - 0.50, -0.065, standard('#a9845d', 0.86), 48);
-      shade.castShadow = false;
-      radial(fixture, 0.218, 0.215, 0.012, x, h - 0.581, -0.065, standard('#e8d6af'), 48).name = 'pendant-diffuser';
-    }
+    box(accessories, 0.35, Math.min(h - 1.76, 0.71), 0.22, hoodX, Math.min(h, 2.47) / 2 + 0.88, back + 0.13, standard('#574e3f'));
+    box(accessories, 0.79, 0.135, 0.43, hoodX, 1.76, back + 0.215, dark, true);
+    box(accessories, 0.62, 0.016, 0.26, hoodX, 1.69, back + 0.24, standard('#827665'));
+  }
+  for (const x of structure.ceiling && h > 1.8 ? [-0.40, 0.81] : []) {
+    const fixture = new T.Group();
+    fixture.name = 'pendant';
+    decor.add(fixture);
+    tube(fixture, [[x, h, -0.065], [x, h - 0.45, -0.065]], 0.008, brass);
+    const shade = radial(fixture, 0.065, 0.233, 0.155, x, h - 0.50, -0.065, standard('#a9845d', 0.86), 48);
+    shade.castShadow = false;
+    radial(fixture, 0.218, 0.215, 0.012, x, h - 0.581, -0.065, standard('#e8d6af'), 48).name = 'pendant-diffuser';
   }
   const counterZ = back + 0.33;
   plant(decor, w * 0.402, 0.9, counterZ - 0.10, 1.03);
-  const board = box(backWall, 0.27, 0.36, 0.027, w * 0.405 - 0.20, 1.08, back + 0.075, oak, true);
-  board.rotation.z = -0.065;
+  if (backWall) {
+    const board = box(accessories, 0.27, 0.36, 0.027, w * 0.405 - 0.20, 1.08, back + 0.075, oak, true);
+    board.rotation.z = -0.065;
+  }
   radial(decor, 0.065, 0.065, 0.19, -w * 0.28, 0.996, counterZ - 0.195, standard('#dbc6a3'));
   for (let i = 0; i < 5; i++) tube(decor, [[-w * 0.28, 1.02, counterZ - 0.195], [-w * 0.28 + (i - 2) * 0.026, 1.24 + (i % 3) * 0.04, counterZ - 0.19]], 0.007, oak);
   return group;

@@ -5,7 +5,7 @@ import { catalog, makeItem } from './design';
 import { buildModel, buildRoom, disposeModel } from './models';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
-import { perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
+import { insideRoom, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
 
 const minZoom = 0.45;
 const maxZoom = 5;
@@ -83,14 +83,14 @@ export function createThumbnails() {
 }
 
 export const Viewport = forwardRef(function Viewport({
-  project, selected, partMode, selectedPart, view, tool, snap, onSelect, onTransform, onPartTransform, onZoom,
+  project, selected, partMode, selectedPart, view, tool, snap, roomSetup, onSelect, onTransform, onPartTransform, onZoom,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
   const props = useRef(null);
   const [error, setError] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
-  props.current = { project, selected, partMode, selectedPart, view, tool, snap, onSelect, onTransform, onPartTransform, onZoom };
+  props.current = { project, selected, partMode, selectedPart, view, tool, snap, roomSetup, onSelect, onTransform, onPartTransform, onZoom };
   const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
@@ -140,9 +140,14 @@ export const Viewport = forwardRef(function Viewport({
     const itemModels = new Map();
     const selection = new T.Group();
     const gizmos = createGizmos();
-    scene.add(ground, shell, items, selection, gizmos.root);
+    const ceilingOutline = new T.LineLoop(new T.BufferGeometry(), new T.LineBasicMaterial({
+      color: '#a67b5f', transparent: true, opacity: 0.6,
+    }));
+    ceilingOutline.name = 'ceiling-outline';
+    ceilingOutline.visible = false;
+    scene.add(ground, shell, items, selection, gizmos.root, ceilingOutline);
     const g = {
-      renderer, camera: perspective, controls, items, selection, gizmos, walls: [], pendants: [],
+      renderer, camera: perspective, controls, items, selection, gizmos, walls: [], partitions: [], staging: [], pendants: [], beams: [],
       selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameSelection,
       updateSettings, rebuildRoom, rebuildItems, updateSelection,
     };
@@ -163,8 +168,22 @@ export const Viewport = forwardRef(function Viewport({
     }
     function applyRoomVisibility(camera) {
       const isPlan = camera.isOrthographicCamera;
+      const { project: { room }, roomSetup } = props.current;
+      const ceilingVisible = !isPlan && insideRoom(room, camera.position);
       ground.visible = !isPlan;
-      for (const fixture of g.pendants) fixture.visible = !isPlan;
+      if (items.visible === roomSetup) {
+        items.visible = !roomSetup;
+        renderer.shadowMap.needsUpdate = !isPlan;
+      }
+      for (const group of g.staging) group.visible = !roomSetup;
+      selection.visible = !roomSetup;
+      ceilingOutline.visible = Boolean(roomSetup && g.ceiling && !isPlan && !ceilingVisible);
+      if (g.ceiling && g.ceiling.visible !== ceilingVisible) {
+        g.ceiling.visible = ceilingVisible;
+        renderer.shadowMap.needsUpdate = true;
+      }
+      for (const beam of g.beams) beam.visible = !isPlan || roomSetup;
+      for (const fixture of g.pendants) fixture.visible = !isPlan && !roomSetup;
       if (sun.castShadow === isPlan) {
         sun.castShadow = !isPlan;
         renderer.shadowMap.needsUpdate = !isPlan;
@@ -178,8 +197,8 @@ export const Viewport = forwardRef(function Viewport({
     }
     function layoutGizmos() {
       const { selectedModel, selectedItem, partCenter, camera } = g;
-      const { tool } = props.current;
-      gizmos.root.visible = Boolean(selectedModel) && (tool === 'move' || (tool === 'rotate' && !partCenter));
+      const { tool, roomSetup } = props.current;
+      gizmos.root.visible = Boolean(selectedModel) && !roomSetup && (tool === 'move' || (tool === 'rotate' && !partCenter));
       if (!gizmos.root.visible) return;
       if (partCenter) {
         selectedModel.localToWorld(gizmos.root.position.copy(partCenter));
@@ -317,7 +336,17 @@ export const Viewport = forwardRef(function Viewport({
       const { room, staged } = props.current.project;
       const model = buildRoom(room, staged);
       g.walls = model.getObjectsByProperty('name', 'room-wall');
+      g.partitions = model.getObjectsByProperty('name', 'partition-wall');
+      g.staging = model.getObjectsByProperty('name', 'staging');
       g.pendants = model.getObjectsByProperty('name', 'pendant');
+      g.beams = model.getObjectsByProperty('name', 'ceiling-beam');
+      g.ceiling = model.getObjectByName('room-ceiling');
+      const x = room.width / 2000, y = room.height / 1000, z = room.depth / 2000;
+      ceilingOutline.geometry.dispose();
+      ceilingOutline.geometry = new T.BufferGeometry().setFromPoints([
+        new T.Vector3(-x, y, -z), new T.Vector3(x, y, -z),
+        new T.Vector3(x, y, z), new T.Vector3(-x, y, z),
+      ]);
       shell.add(model);
       renderer.shadowMap.needsUpdate = true;
       if (g.camera.isPerspectiveCamera) {
@@ -407,6 +436,8 @@ export const Viewport = forwardRef(function Viewport({
       gizmos.dispose();
       ground.geometry.dispose();
       ground.material.dispose();
+      ceilingOutline.geometry.dispose();
+      ceilingOutline.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       host.removeChild(canvas);
@@ -421,7 +452,7 @@ export const Viewport = forwardRef(function Viewport({
     const g = graphics.current;
     g?.cancelInteraction();
     g?.updateSettings();
-  }, [tool]);
+  }, [tool, roomSetup]);
 
   return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={`${view} room design viewport`}>
     {error && <div className="scene-error">
