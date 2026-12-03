@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { cabinetParts } from '../src/cabinet-parts.js';
-import { catalogById, makeItem } from '../src/design.js';
+import { cabinetParts, changeCabinetPart } from '../src/cabinet-parts.js';
+import { catalogById, cutParts, makeItem } from '../src/design.js';
 import { buildModel, disposeModel } from '../src/models.js';
 import { underCabinetLights } from '../src/render/fixtures.js';
 import { modelEuler } from '../src/viewport-math.js';
@@ -133,6 +133,39 @@ test('the lower pantry pull is an aluminium extrusion attached to a plain door',
   }
 });
 
+test('resizing a single panel updates its mesh and cut dimensions in the panel’s grain orientation', () => {
+  const cabinet = makeItem('wall', { finish: 'ivory', partEdits: { 'side-left': { x: 18 } } });
+  const resized = { ...cabinet, ...changeCabinetPart(cabinet, 'side-left', { width: 24, height: 620, depth: 295 }) };
+  const model = buildModel(resized);
+  try {
+    const left = model.getObjectByName('side-left');
+    const right = model.getObjectByName('side-right');
+    assert.deepEqual(left.children[0].scale.toArray(), [0.024, 0.62, 0.295]);
+    assert.deepEqual(right.children[0].scale.toArray(), [0.018, 0.7, 0.322]);
+    assert.ok(Math.abs(left.position.x - left.userData.partOrigin.x - 0.018) < 1e-9);
+    assert.deepEqual(cutParts([resized]).filter(part => part.part === 'Side panel')
+      .map(part => [part.length, part.width, part.thickness, part.quantity]), [[620, 295, 24, 1], [700, 322, 18, 1]]);
+    assert.equal(changeCabinetPart(resized, 'side-left', { width: 24 }), null);
+  } finally {
+    disposeModel(model);
+  }
+});
+
+test('resized cabinet doors keep their hinge and the edge pull follows the resized front', () => {
+  const item = makeItem('full-single-door', { open: true, hingeSide: 'right' });
+  const template = catalogById[item.type];
+  const originalDoor = cabinetParts(item, template).find(part => part.id === 'door-1-1');
+  const resized = cabinetParts({ ...item, partEdits: { 'door-1-1': { width: 398, height: 700, depth: 22 } } }, template);
+  const door = resized.find(part => part.id === originalDoor.id);
+  const handle = resized.find(part => part.parent === door.id);
+  assert.deepEqual(door.position, originalDoor.position);
+  assert.equal(door.yaw, originalDoor.yaw);
+  assert.equal(door.center + door.size[0] / 2, 0);
+  assert.equal(handle.position[0], door.center);
+  assert.equal(handle.position[1], 350);
+  assert.equal(handle.length, 394);
+});
+
 test('independent slab extensions keep the sink centred on the base cabinet', () => {
   const cabinet = makeItem('base', { countertop: { material: 'black-granite', left: 125, right: 45, thickness: 20 }, sink: true });
   const parts = cabinetParts(cabinet, catalogById.base);
@@ -147,6 +180,19 @@ test('independent slab extensions keep the sink centred on the base cabinet', ()
   const flat = cabinetParts({ ...cabinet, sink: false }, catalogById.base);
   assert.equal(flat.find(part => part.id === 'countertop').cutout, null);
   assert.ok(!flat.some(part => part.id === 'sink-bowl'));
+});
+
+test('resizing a slab respects the sink opening and keeps it at the new slab surface', () => {
+  const item = makeItem('base', {
+    countertop: { material: 'black-granite', left: 125, right: 45 }, sink: true,
+    partEdits: { countertop: { width: 180, height: 55, depth: 200 } },
+  });
+  const parts = cabinetParts(item, catalogById.base);
+  const top = parts.find(part => part.id === 'countertop');
+  const faucet = parts.find(part => part.id === 'faucet');
+  assert.deepEqual(top.size, [472, 55, 374]);
+  assert.deepEqual(top.cut, ['Countertop', 472, 374, 55, 'Black Granite']);
+  assert.equal(top.position[1] + faucet.position[1], item.height);
 });
 
 test('strip lighting follows the transformed upper cabinet bottom panel', () => {

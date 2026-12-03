@@ -25,7 +25,7 @@ import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
 import { deleteRender, loadRenders, storeRender } from './render-storage';
 import {
-  defaultWallColor, floorMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
+  countertopSettings, defaultWallColor, floorMaterials, graniteMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
 } from './surface-options';
 import { normalizeRotation } from './viewport-math';
 import './style.css';
@@ -119,7 +119,7 @@ function RoomSetup({ project, updateRoom, selection, onSelect }) {
   </aside>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet, onAddVerticalSlab }) {
   const room = project.room;
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
@@ -128,7 +128,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
     </div>
     <div className="inspect-scroll">
       {mode === 'Object' && item && <ModelSettings item={item} thumbnails={thumbnails} focusSelection={focusSelection}
-        updateItem={updateItem} cabinet={cabinet} remove={remove}>
+        updateItem={updateItem} cabinet={cabinet} remove={remove} onAddVerticalSlab={onAddVerticalSlab}>
           <section className="inspect-section">
             <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
             <div className="dimension-grid placement">
@@ -426,14 +426,22 @@ function App() {
     viewport.current?.focus();
   }
 
-  function add(entry) {
+  function add(entry, overrides = {}) {
     const current = projectRef.current;
     const across = (entry.item?.type ?? entry.id) === 'island' ? 0 : Math.min(current.room.width / 2 - entry.size[0] / 2, 1650);
-    const modelItem = instantiateModel(entry, { x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - entry.size[2] / 2, 1180)) });
+    const modelItem = instantiateModel(entry, {
+      x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - entry.size[2] / 2, 1180)), ...overrides,
+    });
     updateProject({ ...current, items: [...current.items, modelItem] });
     select(modelItem.id);
     setTool('move');
     notify(`${modelItem.name} added. Drag to position it.`);
+  }
+
+  function addVerticalSlab(cabinet) {
+    const slab = catalogById['vertical-granite-slab'];
+    const { material } = countertopSettings(cabinet);
+    add(slab, { granite: Object.hasOwn(graniteMaterials, material) ? material : slab.granite });
   }
 
   function updateItem(id, changes) {
@@ -708,7 +716,7 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} selection={roomSelection} onSelect={selectRoomElement} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
+        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} selection={roomSelection} onSelect={selectRoomElement} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} onAddVerticalSlab={modelLibrary.removed.includes('vertical-granite-slab') ? undefined : addVerticalSlab} cabinet={{
           editing: editingParts, components, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
         }} />}
@@ -729,11 +737,11 @@ function App() {
       </article>}
       {section === 'Cut list' && <article className="output">
         <div className="output-heading"><div><h1>Furniture cut list</h1><p>{project.name}</p></div><button className="button primary" disabled={!visibleParts.length} onClick={() => saveOutput('csv', `${slug}-cut-list`, '\uFEFF' + cutCsv(visibleParts))}><ArrowDownToLine size={17} /> Export CSV</button></div>
-        <div className="cut-summary"><div><strong>{new Set(visibleParts.map(part => part.id)).size}</strong><span>Cabinet modules</span></div><div><strong>{visibleParts.reduce((sum, part) => sum + part.quantity, 0)}</strong><span>Cut pieces</span></div><div><strong>{new Set(visibleParts.map(part => part.material)).size}</strong><span>Materials</span></div></div>
+        <div className="cut-summary"><div><strong>{new Set(visibleParts.map(part => part.id)).size}</strong><span>Models</span></div><div><strong>{visibleParts.reduce((sum, part) => sum + part.quantity, 0)}</strong><span>Cut pieces</span></div><div><strong>{new Set(visibleParts.map(part => part.material)).size}</strong><span>Materials</span></div></div>
         <div className="cut-table"><div className="cut-filters"><span>Panel schedule</span><select className="select-input" aria-label="Filter cut list by module" value={cutFilter} onChange={event => setCutFilter(event.target.value)}><option value="all">All modules</option>{project.items.filter(entry => parts.some(part => part.id === entry.id)).map((entry, index) => <option key={entry.id} value={entry.id}>{index + 1}. {entry.name}</option>)}</select></div>
           <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
             {visibleParts.map(part => <tr key={JSON.stringify([part.id, part.part, part.length, part.width, part.thickness, part.material])}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
-            {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet in Kitchen &amp; Furniture to generate its panel dimensions.</td></tr>}
+            {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet or panel in Kitchen &amp; Furniture to generate its cut dimensions.</td></tr>}
           </tbody></table></div>
         </div>
         <p className="cut-note"><Ruler size={15} /> Verify panel estimates against your joinery, edge banding, hardware, cutouts, and site measurements before fabrication.</p>

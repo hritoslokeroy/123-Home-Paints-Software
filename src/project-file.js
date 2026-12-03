@@ -1,7 +1,7 @@
 import { catalogById, finishById } from './design.js';
-import { drawerRatioLimit, partOffsetLimit } from './cabinet-parts.js';
+import { drawerRatioLimit, partDimensions, partOffsetLimit, partSizeLimit } from './cabinet-parts.js';
 import { minimumWindowSize, perimeterWalls, roomDimensionLimits, structureLimits, windowMargin, windowTemplates } from './room-structure.js';
-import { countertopMaterials, countertopOverhangLimit, floorMaterials, wallTileLayouts, wallTileTextures } from './surface-options.js';
+import { countertopMaterials, countertopOverhangLimit, floorMaterials, graniteMaterials, minCountertopThickness, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
 const format = '123-home-visualizer';
 const originalVersion = 1;
@@ -11,6 +11,7 @@ const roomSetupVersion = 4;
 const openingsVersion = 5;
 const semiBaseVersion = 6;
 const fullBaseVersion = 7;
+const customPanelVersion = 8;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -35,7 +36,9 @@ export function serializeProject(project) {
   const hasNewStructure = room.structure?.pillars !== undefined || room.structure?.windows !== undefined;
   const hasSemiBase = project.items.some(item => catalogById[item.type]?.baseSection === 'SEMI');
   const hasFullBase = project.items.some(item => catalogById[item.type]?.baseSection === 'FULL');
-  const version = hasFullBase ? fullBaseVersion : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
+  const hasCustomPanels = project.items.some(item => catalogById[item.type]?.panelCutAxes
+    || Object.values(item.partEdits ?? {}).some(edit => partDimensions.some(field => edit?.[field] !== undefined)));
+  const version = hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
@@ -45,7 +48,7 @@ function readCountertop(top) {
     || (top.material !== undefined && !isOption(countertopMaterials, top.material))
     || (top.left !== undefined && !between(top.left, 0, countertopOverhangLimit))
     || (top.right !== undefined && !between(top.right, 0, countertopOverhangLimit))
-    || (top.thickness !== undefined && !between(top.thickness, 12, 100))) {
+    || (top.thickness !== undefined && !between(top.thickness, minCountertopThickness, 100))) {
     throw new Error('The project contains invalid countertop settings.');
   }
   return Object.fromEntries(['material', 'left', 'right', 'thickness'].filter(key => top[key] !== undefined).map(key => [key, top[key]]));
@@ -134,6 +137,11 @@ function readPartEdits(edits) {
       if (!between(edit[axis], -partOffsetLimit, partOffsetLimit)) throw invalid();
       result[axis] = edit[axis];
     }
+    for (const field of partDimensions) {
+      if (edit[field] === undefined) continue;
+      if (!between(edit[field], 1, partSizeLimit)) throw invalid();
+      result[field] = edit[field];
+    }
     if (edit.deleted !== undefined) {
       if (typeof edit.deleted !== 'boolean') throw invalid();
       result.deleted = edit.deleted;
@@ -146,8 +154,9 @@ export function parseProjectItem(item) {
   if (!isRecord(item)) throw new Error('The project contains an invalid model.');
   const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
   const template = isOption(catalogById, type) ? catalogById[type] : null;
-  if (!isId(id) || !isName(name) || !template || !isOption(finishById, finish) || !between(width, 150, 5000) ||
-      !between(height, template.minHeight ?? 160, 3500) || !between(depth, template.minDepth ?? 150, 5000) ||
+  const panel = Boolean(template?.panelCutAxes);
+  if (!isId(id) || !isName(name) || !template || !isOption(finishById, finish) || !between(width, panel ? 1 : 150, 5000) ||
+      !between(height, panel ? 1 : template.minHeight ?? 160, 3500) || !between(depth, panel ? 1 : template.minDepth ?? 150, 5000) ||
       !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
       !between(elevation, 0, 5000) || !between(rotation, 0, 359) || !between(thickness, 9, 30) ||
       (decorated !== undefined && typeof decorated !== 'boolean')) {
@@ -177,6 +186,10 @@ export function parseProjectItem(item) {
     result[field] = item[field];
   }
   if (item.countertop !== undefined) result.countertop = readCountertop(item.countertop);
+  if (item.granite !== undefined) {
+    if (!template.granite || !isOption(graniteMaterials, item.granite)) throw new Error('The project contains an invalid granite slab material.');
+    result.granite = item.granite;
+  }
   if (item.sink !== undefined) {
     if (typeof item.sink !== 'boolean') throw new Error('The project contains an invalid sink setting.');
     result.sink = item.sink;
@@ -191,7 +204,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion, fullBaseVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion, fullBaseVersion, customPanelVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;

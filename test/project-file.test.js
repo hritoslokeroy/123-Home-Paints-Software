@@ -106,3 +106,19 @@ test('FULL cabinet projects reopen with their hinge, drawer proportions, and ski
   assert.equal(JSON.parse(file).version, 7);
   assert.deepEqual(parseProjectFile(file), project);
 });
+
+test('project exports preserve thin panels, granite material and cabinet part dimensions', () => {
+  const project = sampleProject();
+  project.items[0].partEdits = { 'side-left': { width: 23, height: 1920, depth: 530, y: 40 } };
+  project.items.push(makeItem('horizontal-plywood-filler'), makeItem('vertical-plywood-filler', { width: 40 }),
+    makeItem('vertical-granite-slab', { depth: 22, granite: 'grey-granite', rotationX: 90 }));
+  const file = serializeProject(project);
+  assert.equal(JSON.parse(file).version, 8);
+  assert.deepEqual(parseProjectFile(file), project);
+
+  project.items.at(-1).granite = 'quartz';
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid granite slab material/);
+  project.items.at(-1).granite = 'grey-granite';
+  project.items[0].partEdits['side-left'].height = 0;
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid cabinet part edit/);
+});

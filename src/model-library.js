@@ -6,6 +6,7 @@ export const modelLibraryKey = '123-home-visualizer:model-library:v1';
 export const modelCategories = {
   Base: { name: 'Base cabinets' }, Wall: { name: 'Wall' }, Tall: { name: 'Tall' },
   Appliances: { name: 'Appliances' }, Furniture: { name: 'Furniture' },
+  Filler: { name: 'Filler' }, Granite: { name: 'Granite' },
 };
 export const baseSections = { SEMI: { name: 'SEMI' }, FULL: { name: 'FULL' } };
 

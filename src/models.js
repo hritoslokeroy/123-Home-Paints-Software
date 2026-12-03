@@ -74,7 +74,9 @@ function grain(light, dark, plank = false) {
 
 function wood(finish) {
   if (!materials.has(finish)) {
-    const [light, dark] = finish === 'walnut' ? ['#815538', '#422713'] : ['#ba8d61', '#755137'];
+    const [light, dark] = {
+      walnut: ['#815538', '#422713'], plywood: ['#d9ba93', '#987452'],
+    }[finish] ?? ['#ba8d61', '#755137'];
     materials.set(finish, new T.MeshStandardMaterial({ map: grain(light, dark), roughness: 0.79 }));
   }
   return materials.get(finish);
@@ -142,7 +144,7 @@ function cutoutPanel(group, size, cutout, material) {
 
 function addUnderCabinetStrip(bottom, part) {
   const [w, h, d] = part.size.map(m);
-  const width = w * 0.88, depth = 0.032;
+  const width = w * 0.88, depth = Math.min(0.032, d * 0.75);
   const radiance = [44, 24, 10.5];
   if (!materials.has('cabinet-strip')) {
     const color = new T.Color(...radiance.map(value => value / radiance[0]));
@@ -252,7 +254,10 @@ export function buildModel(item) {
   const gap = standard('#2a2b23');
   const metal = standard('#9b9990', 0.31, 0.58);
   const black = standard('#262823', 0.34);
-  if (item.type === 'stool') {
+  if (model.panelCutAxes) {
+    const material = model.granite ? countertopMaterial(item.granite ?? model.granite) : wood('plywood');
+    box(group, w, h, d, 0, h / 2, 0, material);
+  } else if (item.type === 'stool') {
     const seat = radial(group, w * 0.49, w * 0.46, 0.065, 0, h - 0.035, 0, body);
     seat.scale.z = d / w;
     radial(group, w * 0.38, w * 0.38, 0.037, 0, h - 0.08, 0, black);

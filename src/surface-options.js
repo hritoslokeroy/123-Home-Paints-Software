@@ -1,8 +1,12 @@
-export const countertopMaterials = {
-  quartz: { name: 'Cream Quartz', color: '#e2d9c8', grains: ['#a89a7a30', '#fff9e5b0'] },
+export const graniteMaterials = {
   'black-granite': { name: 'Black Granite', color: '#272829', grains: ['#0f1113b0', '#757b7f72', '#a7a59b54'] },
   'grey-granite': { name: 'Grey Granite', color: '#8b8982', grains: ['#33352f89', '#d7d4c6a0', '#f5f1e286'] },
   'brown-granite': { name: 'Brown Granite', color: '#615043', grains: ['#2c262399', '#ab937caa', '#d4b29e7a'] },
+};
+
+export const countertopMaterials = {
+  quartz: { name: 'Cream Quartz', color: '#e2d9c8', grains: ['#a89a7a30', '#fff9e5b0'] },
+  ...graniteMaterials,
 };
 
 export const wallTileLayouts = {
@@ -28,6 +32,7 @@ export const floorMaterials = {
 };
 
 export const countertopOverhangLimit = 6000;
+export const minCountertopThickness = 12;
 export const defaultWallColor = '#e7dfcd';
 
 export function canFitCountertop(template) {
@@ -41,7 +46,8 @@ export function maxCountertopThickness(item) {
 export function countertopSettings(item) {
   const overhang = item.type === 'island' ? 55 : 2;
   const { material = 'quartz', left = overhang, right = overhang, thickness = 30 } = item.countertop ?? {};
-  return { material, left, right, thickness: Math.min(thickness, maxCountertopThickness(item)) };
+  const slabThickness = item.partEdits?.countertop?.height ?? thickness;
+  return { material, left, right, thickness: Math.min(maxCountertopThickness(item), Math.max(minCountertopThickness, slabThickness)) };
 }
 
 export function sinkEnabled(item) {

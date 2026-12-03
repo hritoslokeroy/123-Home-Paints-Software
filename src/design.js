@@ -1,4 +1,5 @@
 import { cabinetParts } from './cabinet-parts.js';
+import { graniteMaterials } from './surface-options.js';
 
 export const finishes = [
   { id: 'olive', name: 'Olive Green', color: '#656d55', kind: 'paint' },
@@ -41,6 +42,12 @@ export const catalog = [
   { id: 'stool', name: 'Counter Stool', category: 'Furniture', size: [420, 660, 420], finish: 'oak', furniture: true },
   { id: 'shelf', name: 'Open Shelving', category: 'Wall', size: [900, 550, 265], finish: 'oak', elevation: 1490 },
   { id: 'console', name: 'Sideboard', category: 'Furniture', size: [1200, 760, 440], finish: 'oak' },
+  { id: 'horizontal-plywood-filler', name: 'Horizontal Plywood Filler', category: 'Filler', size: [600, 18, 100],
+    finish: 'oak', panelCutAxes: ['width', 'depth', 'height'] },
+  { id: 'vertical-plywood-filler', name: 'Vertical Plywood Filler', category: 'Filler', size: [100, 870, 18],
+    finish: 'oak', panelCutAxes: ['height', 'width', 'depth'] },
+  { id: 'vertical-granite-slab', name: 'Vertical Granite Slab', category: 'Granite', size: [600, 900, 30],
+    finish: 'charcoal', panelCutAxes: ['height', 'width', 'depth'], granite: 'black-granite' },
 ];
 
 export const catalogById = Object.fromEntries(catalog.map(item => [item.id, item]));
@@ -53,7 +60,7 @@ export function makeItem(type, overrides = {}) {
   return {
     id: crypto.randomUUID(), type, name: model.baseSection === 'FULL' ? `Full ${model.name}` : model.name, width, height, depth,
     x: 0, z: 0, elevation: model.elevation ?? 0, rotation: 0,
-    finish: model.finish, thickness: 18, ...overrides,
+    finish: model.finish, thickness: 18, ...(model.granite && { granite: model.granite }), ...overrides,
   };
 }
 
@@ -87,6 +94,11 @@ export function emptyProject(name, clientName = '') {
 export function cutParts(items) {
   return items.flatMap(item => {
     const template = catalogById[item.type];
+    if (template?.panelCutAxes) {
+      const [length, width, thickness] = template.panelCutAxes.map(axis => item[axis]);
+      const material = template.granite ? graniteMaterials[item.granite ?? template.granite].name : 'Plywood';
+      return [{ id: item.id, cabinet: item.name, part: template.name, quantity: 1, length, width, thickness, material }];
+    }
     const rows = new Map();
     for (const component of cabinetParts(item, template)) {
       if (!component.cut) continue;

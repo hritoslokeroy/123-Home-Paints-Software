@@ -67,3 +67,14 @@ test('a FULL cabinet cut list includes wooden skirting and keeps drawer fronts s
     [191, 'Olive Green', 2], [382, 'Olive Green', 1],
   ]);
 });
+
+test('standalone fillers and granite record their face sizes, thickness and material', () => {
+  const panels = [
+    makeItem('horizontal-plywood-filler', { width: 820, height: 24, depth: 78 }),
+    makeItem('vertical-plywood-filler', { width: 65, height: 910, depth: 20 }),
+    makeItem('vertical-granite-slab', { width: 450, height: 1580, depth: 25, granite: 'brown-granite', rotation: 90 }),
+  ];
+  assert.deepEqual(cutParts(panels).map(part => [part.length, part.width, part.thickness, part.material, part.quantity]), [
+    [820, 78, 24, 'Plywood', 1], [910, 65, 20, 'Plywood', 1], [1580, 450, 25, 'Brown Granite', 1],
+  ]);
+});

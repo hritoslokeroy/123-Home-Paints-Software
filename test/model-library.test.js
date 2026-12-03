@@ -7,7 +7,7 @@ import { parseProjectFile, serializeProject } from '../src/project-file.js';
 test('cabinet presets keep dimensions and part edits while copies get independent placement', () => {
   const source = makeItem('full-three-drawer', {
     width: 720, x: 100, z: 250, elevation: 50, rotation: 90, rotationX: 10, open: true,
-    drawerRatios: [1, 2, 3], partEdits: { back: { deleted: true }, 'side-left': { x: -12 } },
+    drawerRatios: [1, 2, 3], partEdits: { back: { deleted: true }, 'side-left': { x: -12, width: 24, height: 690 } },
   });
   const draft = copyCabinetForEditing(source);
   assert.notEqual(draft.id, source.id);
@@ -29,6 +29,7 @@ test('cabinet presets keep dimensions and part edits while copies get independen
   assert.equal(first.open, false);
   assert.deepEqual(first.drawerRatios, [1, 2, 3]);
   assert.equal(first.partEdits.back.deleted, true);
+  assert.deepEqual(first.partEdits['side-left'], { x: -24, width: 24, height: 690 });
   first.partEdits['side-left'].x = -80;
   assert.equal(second.partEdits['side-left'].x, -24);
   assert.equal(source.partEdits['side-left'].x, -12);
