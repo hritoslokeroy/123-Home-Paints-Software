@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from 'three';
+import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
 
 const up = new Vector3(0, 1, 0);
 export const perspectiveDirection = new Vector3(7.9, 4.75, 9.15).normalize();
@@ -48,4 +48,29 @@ export function dragCoordinate(meters, axis, room, snap) {
 
 export function normalizeRotation(degrees) {
   return MathUtils.euclideanModulo(Math.round(degrees), 360);
+}
+
+export function modelEuler(item) {
+  return new Euler(
+    MathUtils.degToRad(item.rotationX ?? 0),
+    MathUtils.degToRad(item.rotation),
+    MathUtils.degToRad(item.rotationZ ?? 0),
+    'YXZ',
+  );
+}
+
+export function rotateOnAxis(initial, axis, from, to, previous) {
+  const cross = new Vector3().crossVectors(from, to);
+  const angle = Math.atan2(axis.dot(cross), from.dot(to));
+  const turned = new Quaternion().setFromAxisAngle(axis, angle).multiply(initial);
+  const euler = new Euler().setFromQuaternion(turned, 'YXZ');
+  if (previous) {
+    // Both Euler solutions describe the same pose. Prefer the one closest to the last drag step.
+    const alternate = new Euler(Math.PI - euler.x, euler.y + Math.PI, euler.z + Math.PI, 'YXZ');
+    const distance = pose => ['x', 'y', 'z'].reduce((total, axis) => total
+      + Math.abs(MathUtils.euclideanModulo(pose[axis] - previous[axis] + Math.PI, 2 * Math.PI) - Math.PI), 0);
+    if (distance(alternate) < distance(euler)) euler.copy(alternate);
+  }
+  const degrees = radians => normalizeRotation(MathUtils.radToDeg(radians));
+  return { rotationX: degrees(euler.x), rotation: degrees(euler.y), rotationZ: degrees(euler.z) };
 }

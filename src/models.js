@@ -2,6 +2,8 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { catalogById, finishById } from './design.js';
 import { cabinetParts, partOffset } from './cabinet-parts.js';
+import { countertopMaterials, floorMaterials, wallTileLayouts, wallTileSettings, wallTileTextures } from './surface-options.js';
+import { modelEuler } from './viewport-math.js';
 
 const materials = new Map();
 const textures = new Map();
@@ -77,23 +79,26 @@ function wood(finish) {
   return materials.get(finish);
 }
 
-function quartz() {
-  if (!materials.has('quartz')) {
-    const canvas = textureCanvas(256, 256);
+function countertopMaterial(id) {
+  if (!materials.has(id)) {
+    const { color, grains } = countertopMaterials[id];
+    const granite = id !== 'quartz';
+    const size = granite ? 384 : 256;
+    const canvas = textureCanvas(size, size);
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#e2d9c8';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 3100; i++) {
-      ctx.fillStyle = i % 3 ? '#a89a7a28' : '#fff9e5a0';
-      ctx.fillRect((i * 111.31) % 256, (i * 73.17) % 256, i % 2 + 0.4, i % 3 + 0.3);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < (granite ? 9200 : 3100); i++) {
+      ctx.fillStyle = grains[(i % 7 ? i : 0) % grains.length];
+      ctx.fillRect((i * 111.31) % size, (i * 73.17) % size, i % (granite ? 5 : 2) + 0.4, i % 3 + 0.3);
     }
     const map = new T.CanvasTexture(canvas);
     map.colorSpace = T.SRGBColorSpace;
-    const material = new T.MeshStandardMaterial({ map, roughness: 0.36 });
-    material.userData.renderSurface = 'quartz';
-    materials.set('quartz', material);
+    const material = new T.MeshStandardMaterial({ map, roughness: granite ? 0.23 : 0.36 });
+    material.userData.renderSurface = granite ? 'granite' : 'quartz';
+    materials.set(id, material);
   }
-  return materials.get('quartz');
+  return materials.get(id);
 }
 
 function box(group, w, h, d, x, y, z, mat, soft = false) {
@@ -122,6 +127,37 @@ function tube(group, points, radius, mat) {
 }
 
 const m = value => value / 1000;
+
+function cutoutPanel(group, size, cutout, material) {
+  const [w, h, d] = size.map(m);
+  const [sinkW, sinkD, x, z] = cutout.map(m);
+  const left = x - sinkW / 2, right = x + sinkW / 2;
+  const back = z - sinkD / 2, front = z + sinkD / 2;
+  box(group, w / 2 + left, h, d, (left - w / 2) / 2, 0, 0, material);
+  box(group, w / 2 - right, h, d, (right + w / 2) / 2, 0, 0, material);
+  box(group, sinkW, h, d / 2 + back, x, 0, (back - d / 2) / 2, material);
+  box(group, sinkW, h, d / 2 - front, x, 0, (front + d / 2) / 2, material);
+}
+
+function addUnderCabinetStrip(bottom, part) {
+  const [w, h, d] = part.size.map(m);
+  const width = w * 0.88, depth = 0.032;
+  const radiance = [44, 24, 10.5];
+  if (!materials.has('cabinet-strip')) {
+    const color = new T.Color(...radiance.map(value => value / radiance[0]));
+    const led = new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 5.5 });
+    led.userData.reflectedEmission = radiance[0];
+    materials.set('cabinet-strip', led);
+  }
+  const z = d / 2 - Math.min(0.045, d * 0.22);
+  box(bottom, width + 0.008, 0.006, depth + 0.006, 0, -h / 2 - 0.002, z, standard('#b7aaa0', 0.46, 0.4));
+  const strip = new T.Mesh(new T.PlaneGeometry(width, depth), materials.get('cabinet-strip'));
+  strip.name = 'under-cabinet-strip';
+  strip.userData.emitter = { width, depth, radiance };
+  strip.position.set(0, -h / 2 - 0.0054, z);
+  strip.rotation.x = Math.PI / 2;
+  bottom.add(strip);
+}
 
 function buildCabinet(root, item, template, body) {
   const groups = new Map();
@@ -157,17 +193,10 @@ function buildCabinet(root, item, template, body) {
         for (const sign of [-1, 1]) box(group, 0.007, 0.007, 0.022, sign * length * 0.34, 0, 0.012, brass);
         break;
       }
-      case 'quartz':
-        box(group, ...part.size.map(m), 0, 0, 0, quartz(), part.softened);
-        break;
-      case 'sink-top': {
-        const [w, h, d] = part.size.map(m);
-        const sinkWidth = m(part.sinkW), sinkDepth = m(part.sinkD);
-        const side = (w - sinkWidth) / 2, end = (d - sinkDepth) / 2;
-        for (const sign of [-1, 1]) {
-          box(group, side, h, d, sign * (sinkWidth + side) / 2, 0, 0, quartz());
-          box(group, sinkWidth + 0.001, h, end, 0, 0, sign * (sinkDepth + end) / 2, quartz());
-        }
+      case 'countertop': {
+        const material = countertopMaterial(part.material);
+        if (part.cutout) cutoutPanel(group, part.size, part.cutout, material);
+        else box(group, ...part.size.map(m), 0, 0, 0, material);
         break;
       }
       case 'sink-bowl': {
@@ -201,9 +230,11 @@ function buildCabinet(root, item, template, body) {
       default:
         if (part.size) {
           const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : body;
-          box(group, ...part.size.map(m), 0, 0, 0, material);
+          if (part.cutout) cutoutPanel(group, part.size, part.cutout, material);
+          else box(group, ...part.size.map(m), 0, 0, 0, material);
         }
     }
+    if (part.id === 'bottom' && (item.type === 'wall' || item.type === 'shelf')) addUnderCabinetStrip(group, part);
   }
 }
 
@@ -256,20 +287,108 @@ export function buildModel(item) {
     buildCabinet(group, item, model, body);
   }
   group.position.set(m(item.x), m(item.elevation), m(item.z));
-  group.rotation.y = T.MathUtils.degToRad(item.rotation);
+  group.rotation.copy(modelEuler(item));
   return group;
 }
 
-function floorMaterial(width, depth, flooring) {
-  if (flooring === 'stone') {
-    const material = standard('#b7b1a3', 0.86);
-    material.userData.renderSurface = 'stoneFloor';
-    return material;
+function tileTexture(texture, staggered = false) {
+  const key = ['tiles', texture, staggered].join(':');
+  if (textures.has(key)) return textures.get(key);
+  const tile = 160, size = tile * 2;
+  const canvas = textureCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#a49d91';
+  ctx.fillRect(0, 0, size, size);
+  for (let row = 0; row < 2; row++) {
+    for (let col = staggered && row ? -1 : 0; col < 2; col++) {
+      let seed = 171 + row * 39 + (col + 2) % 2 * 61;
+      const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+      const x = col * tile + (staggered ? row * tile / 2 : 0), y = row * tile;
+      const shade = 238 + Math.round(rand() * 16);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 1.5, y + 1.5, tile - 3, tile - 3);
+      ctx.clip();
+      ctx.fillStyle = `rgb(${shade} ${shade} ${shade})`;
+      ctx.fillRect(x, y, tile, tile);
+      if (texture === 'marble') {
+        for (let i = 0; i < 5; i++) {
+          const across = 20 + i * 32 + rand() * 24;
+          ctx.strokeStyle = i % 2 ? '#b5ada339' : '#9e9c956e';
+          ctx.lineWidth = 0.45 + rand() * 2;
+          ctx.beginPath();
+          ctx.moveTo(x + across - 58, y);
+          ctx.bezierCurveTo(x + across - 24, y + 84, x + across + 40, y + 46, x + across + 48, y + tile);
+          ctx.stroke();
+        }
+      } else {
+        const count = texture === 'textured' ? 780 : 180;
+        for (let i = 0; i < count; i++) {
+          ctx.fillStyle = i % 3 ? '#716a5f18' : '#ffffff61';
+          const width = 0.5 + rand() * (texture === 'textured' ? 4 : 1.4);
+          ctx.fillRect(x + rand() * tile, y + rand() * tile, width, 0.75 + rand() * width);
+        }
+      }
+      ctx.restore();
+    }
   }
-  const map = grain('#c9ab83', '#7c5b36', true).clone();
-  map.repeat.set(width / 1.45, depth / 2.3);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  textures.set(key, map);
+  return map;
+}
+
+function floorMaterial(width, depth, room) {
+  const floor = floorMaterials[room.flooring] ?? floorMaterials.oak;
+  const map = floor.wood
+    ? grain(room.floorColor ? '#eee5d8' : floor.color, room.flooring === 'walnut' ? '#473022' : '#7c5b36', true).clone()
+    : tileTexture(floor.texture).clone();
+  map.repeat.set(width / (floor.wood ? 1.45 : 1.20), depth / (floor.wood ? 2.3 : 1.20));
   map.needsUpdate = true;
-  return new T.MeshStandardMaterial({ map, roughness: 0.89 });
+  const material = new T.MeshStandardMaterial({
+    map, roughness: floor.roughness ?? 0.89, color: room.floorColor ?? (floor.wood ? '#ffffff' : floor.color),
+  });
+  if (!floor.wood) material.userData.renderSurface = floor.texture === 'textured' ? 'texturedTile' : 'glazedTile';
+  return material;
+}
+
+function addBacksplash(wall, span, layout, material, opening) {
+  const { axis, boundary, side } = wall.userData.wall;
+  const start = -span / 2 + 0.008, end = span / 2 - 0.008;
+  const bottom = 0.90, top = 1.57;
+  const direction = axis === 'x' ? side : -side;
+  const yaw = axis === 'x' ? -side * Math.PI / 2 : side === 1 ? Math.PI : 0;
+  function panel(from, to, low, high) {
+    if (to - from < 0.001 || high - low < 0.001) return;
+    const center = (from + to) / 2;
+    const geometry = new T.PlaneGeometry(to - from, high - low);
+    const uv = geometry.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) {
+      const across = center - start + direction * (uv.getX(i) - 0.5) * (to - from);
+      const y = low - bottom + uv.getY(i) * (high - low);
+      uv.setXY(i, across / (layout.width * 2), y / (layout.height * 2));
+    }
+    const mesh = new T.Mesh(geometry, material);
+    mesh.name = 'wall-tiles';
+    const wallFace = boundary - side * 0.008;
+    const y = (low + high) / 2;
+    mesh.position.set(axis === 'x' ? wallFace : center, y, axis === 'x' ? center : wallFace);
+    mesh.rotation.y = yaw;
+    mesh.receiveShadow = true;
+    wall.add(mesh);
+  }
+  const sill = opening ? Math.max(bottom, opening.y - opening.height / 2) : top;
+  const head = opening ? Math.min(top, opening.y + opening.height / 2) : bottom;
+  if (sill >= head) {
+    panel(start, end, bottom, top);
+    return;
+  }
+  panel(start, end, bottom, sill);
+  panel(start, end, head, top);
+  panel(start, opening.x - opening.width / 2, sill, head);
+  panel(opening.x + opening.width / 2, end, sill, head);
 }
 
 function plant(group, x, y, z, scale = 1) {
@@ -303,12 +422,10 @@ export function buildRoom(room, staged) {
   const group = new T.Group();
   const w = m(room.width), d = m(room.depth), h = m(room.height);
   const left = -w / 2, back = -d / 2;
-  const wall = standard('#ddd8ca');
-  const plaster = standard('#e7dfcd');
+  const wall = standard(room.wallColor ?? '#ddd8ca');
+  const plaster = standard(room.wallColor ?? '#e7dfcd');
   const trim = standard('#f3e8d1');
   const dark = standard('#48483b');
-  const oak = wood('oak');
-  const brass = standard('#ae8559', 0.48, 0.35);
   const opening = roomWindow(room, staged);
   function addWall(axis, boundary, side, material, windowOpening = null) {
     const wallGroup = new T.Group();
@@ -336,36 +453,30 @@ export function buildRoom(room, staged) {
     return wallGroup;
   }
   box(group, w + 0.15, 0.14, d + 0.14, 0, -0.075, 0, standard('#97826b'));
-  box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room.flooring));
+  box(group, w, 0.027, d, 0, -0.0135, 0, floorMaterial(w, d, room)).name = 'room-floor';
   const leftWall = addWall('x', left, -1, wall);
   const backWall = addWall('z', back, -1, plaster, opening);
-  addWall('x', -left, 1, wall);
-  addWall('z', -back, 1, plaster);
+  const rightWall = addWall('x', -left, 1, wall);
+  const frontWall = addWall('z', -back, 1, plaster);
+  const tiles = wallTileSettings(room, staged);
+  const layout = wallTileLayouts[tiles.layout];
+  if (layout?.width) {
+    const texture = wallTileTextures[tiles.texture];
+    const material = new T.MeshStandardMaterial({
+      color: tiles.color, map: tileTexture(tiles.texture, layout.staggered), roughness: texture.roughness,
+    });
+    material.userData.renderSurface = texture.surface;
+    addBacksplash(backWall, w, layout, material, opening);
+    addBacksplash(leftWall, d, layout, material);
+    addBacksplash(rightWall, d, layout, material);
+    addBacksplash(frontWall, w, layout, material);
+  }
   if (!staged) return group;
+  const oak = wood('oak');
+  const brass = standard('#ae8559', 0.48, 0.35);
   const decor = new T.Group();
   decor.name = 'staging';
   group.add(decor);
-  const tile = ['#cfc5af', '#d5cbb6', '#d8cdb8', '#dbcfba', '#c4baa5', '#d3c8b3'].map(color => {
-    const material = standard(color, 0.44);
-    material.userData.renderSurface = 'ceramic';
-    return material;
-  });
-  const backsplashHeight = opening ? opening.y - opening.height / 2 - 0.90 : h - 0.90;
-  const rows = Math.max(0, Math.min(6, Math.floor(backsplashHeight / 0.108)));
-  if (rows) box(backWall, w - 0.03, rows * 0.107, 0.018, 0, 0.9 + rows * 0.053, back + 0.008, standard('#b8ad96'));
-  for (let row = 0; row < rows; row++) {
-    const y = 0.952 + row * 0.107;
-    const cols = Math.round(w / 0.16);
-    for (let i = 0; i < cols; i++) {
-      const tileW = (w - 0.03) / cols;
-      box(backWall, tileW - 0.003, 0.104, 0.008, (i + 0.5) * tileW - (w - 0.03) / 2, y, back + 0.019, tile[(i * 13 + row * 11 + Math.floor(i / 7)) % tile.length]);
-    }
-    const sideTiles = Math.round(d * 0.73 / 0.16);
-    for (let i = 0; i < sideTiles; i++) {
-      const tileD = d * 0.73 / sideTiles;
-      box(leftWall, 0.013, 0.104, tileD - 0.004, left + 0.01, y, back + (i + 0.5) * tileD, tile[(row * 17 + i * 13) % tile.length]);
-    }
-  }
   if (opening) {
     const { x: windowX, y: windowY, width: windowW, height: windowH } = opening;
     const landscape = new T.MeshBasicMaterial({ map: landscapeTexture() });
@@ -438,13 +549,17 @@ function landscapeTexture() {
 }
 
 export function disposeModel(group) {
+  const sharedMaterials = new Set(materials.values()), sharedTextures = new Set(textures.values());
+  const disposed = new Set();
   group.traverse(object => {
     if (object.geometry && object.geometry !== unitBox && object.geometry !== roundedBox && object.geometry !== gProfileGeometry) {
       object.geometry.dispose();
     }
-    if (object.material?.map && !Array.from(materials.values()).includes(object.material) && !Array.from(textures.values()).includes(object.material.map)) {
-      object.material.map.dispose();
-      object.material.dispose();
+    const material = object.material;
+    if (material?.map && !sharedMaterials.has(material) && !disposed.has(material)) {
+      if (!sharedTextures.has(material.map)) material.map.dispose();
+      material.dispose();
+      disposed.add(material);
     }
   });
 }

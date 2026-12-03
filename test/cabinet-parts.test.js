@@ -4,6 +4,8 @@ import { Vector3 } from 'three';
 import { cabinetParts } from '../src/cabinet-parts.js';
 import { catalogById, makeItem } from '../src/design.js';
 import { buildModel, disposeModel } from '../src/models.js';
+import { underCabinetLights } from '../src/render/fixtures.js';
+import { modelEuler } from '../src/viewport-math.js';
 
 test('a rotated cabinet hinges its doors outward and applies individual part edits', () => {
   const cabinet = makeItem('wall', { width: 720, finish: 'ivory', rotation: 90 });
@@ -68,5 +70,43 @@ test('the lower pantry pull is an aluminium extrusion attached to a plain door',
     assert.equal(model.getObjectByName('door-2-1').children.filter(child => child.isMesh).length, 1);
   } finally {
     disposeModel(model);
+  }
+});
+
+test('independent slab extensions keep the sink centred on the base cabinet', () => {
+  const cabinet = makeItem('base', { countertop: { material: 'black-granite', left: 125, right: 45, thickness: 20 }, sink: true });
+  const parts = cabinetParts(cabinet, catalogById.base);
+  const find = id => parts.find(part => part.id === id);
+  const top = find('countertop');
+  assert.deepEqual(top.cut, ['Countertop', 770, 620, 20, 'Black Granite']);
+  assert.equal(top.position[0], -40);
+  assert.equal(top.cutout[2], 40);
+  assert.equal(find('sink-bowl').parent, 'countertop');
+  assert.equal(top.position[0] + find('sink-bowl').position[0], 0);
+  assert.ok(find('top').cutout);
+  const flat = cabinetParts({ ...cabinet, sink: false }, catalogById.base);
+  assert.equal(flat.find(part => part.id === 'countertop').cutout, null);
+  assert.ok(!flat.some(part => part.id === 'sink-bowl'));
+});
+
+test('strip lighting follows the transformed upper cabinet bottom panel', () => {
+  const item = makeItem('wall', {
+    finish: 'ivory', rotation: 70, rotationX: 18, rotationZ: 25, partEdits: { bottom: { y: 36, z: 10 } },
+  });
+  const model = buildModel(item);
+  const removed = buildModel({ ...item, partEdits: { bottom: { deleted: true } } });
+  try {
+    const strip = model.getObjectByName('under-cabinet-strip');
+    assert.equal(strip.parent.name, 'bottom');
+    const [light] = underCabinetLights(model, false);
+    const down = new Vector3(0, -1, 0).applyEuler(modelEuler(item));
+    assert.ok(new Vector3(...light.normal).distanceTo(down) < 1e-8);
+    assert.deepEqual(light.center, strip.getWorldPosition(new Vector3()).toArray());
+    assert.ok(light.radiance[0] > light.radiance[1] && light.radiance[1] > light.radiance[2]);
+    assert.deepEqual(underCabinetLights(removed, false), []);
+    assert.deepEqual(underCabinetLights(model, true), []);
+  } finally {
+    disposeModel(model);
+    disposeModel(removed);
   }
 });

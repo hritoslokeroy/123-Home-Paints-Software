@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PerspectiveCamera, Ray, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
 import { defaultRoom } from '../src/design.js';
-import { axisProjection, dragCoordinate, normalizeRotation, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from '../src/viewport-math.js';
+import { axisProjection, dragCoordinate, modelEuler, normalizeRotation, perspectiveDirection, perspectiveFitDistance, rotateOnAxis, wallIsVisible } from '../src/viewport-math.js';
 
 test('a perspective fit keeps all room corners in the frame at narrow and wide aspect ratios', () => {
   const room = { width: 12000, height: 4200, depth: 3100 };
@@ -58,4 +58,31 @@ test('movement snaps by axis and quick rotation wraps at 360 degrees', () => {
   assert.equal(dragCoordinate(4, 'z', defaultRoom, true), 2050);
   assert.equal(normalizeRotation(350 + 45), 35);
   assert.equal(normalizeRotation(-15), 345);
+});
+
+test('each world rotation axis can turn a model through more than half a revolution', () => {
+  const original = new Quaternion().setFromEuler(modelEuler({ rotation: 34, rotationX: 75, rotationZ: 19 }));
+  const angle = 3.77;
+  const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+  for (let i = 0; i < axes.length; i++) {
+    const axis = axes[i], from = axes[(i + 1) % axes.length];
+    const to = from.clone().applyAxisAngle(axis, angle);
+    const options = rotateOnAxis(original, axis, from, to);
+    const actual = new Quaternion().setFromEuler(modelEuler(options));
+    const expected = new Quaternion().setFromAxisAngle(axis, angle).multiply(original);
+    assert.ok(actual.angleTo(expected) < 0.025);
+  }
+});
+
+test('continuous X rotation keeps tracking the angle past 90 degrees', () => {
+  const axis = new Vector3(1, 0, 0), from = new Vector3(0, 0, 1);
+  let previous = modelEuler({ rotationX: 85, rotation: 0 });
+  for (const angle of [88, 94, 103, 130, 178, 200]) {
+    const turn = from.clone().applyAxisAngle(axis, angle * Math.PI / 180);
+    const rotation = rotateOnAxis(new Quaternion(), axis, from, turn, previous);
+    assert.equal(rotation.rotationX, angle);
+    assert.equal(rotation.rotation, 0);
+    assert.equal(rotation.rotationZ, 0);
+    previous = modelEuler(rotation);
+  }
 });

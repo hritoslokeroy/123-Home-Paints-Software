@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { partOffset } from '../cabinet-parts.js';
 
 export function areaLight(center, across, along, normal, radiance) {
   return { center, across, along, normal, radiance, area: 4 * Math.hypot(...across) * Math.hypot(...along) };
@@ -12,6 +11,26 @@ export function litSurface(radiance, displayIntensity = Math.max(...radiance)) {
   material.userData.reflectedEmission = intensity;
   material.userData.renderFixture = true;
   return material;
+}
+
+export function underCabinetLights(studio, plan) {
+  const lights = [];
+  for (const strip of studio.getObjectsByProperty('name', 'under-cabinet-strip')) {
+    if (plan) {
+      strip.visible = false;
+      continue;
+    }
+    const center = strip.getWorldPosition(new T.Vector3());
+    if (center.y <= 0) continue;
+    const { width, depth, radiance } = strip.userData.emitter;
+    const orientation = strip.getWorldQuaternion(new T.Quaternion());
+    const across = new T.Vector3(width / 2, 0, 0).applyQuaternion(orientation);
+    const along = new T.Vector3(0, depth / 2, 0).applyQuaternion(orientation);
+    const normal = new T.Vector3(0, 0, 1).applyQuaternion(orientation);
+    const light = areaLight(center.toArray(), across.toArray(), along.toArray(), normal.toArray(), radiance);
+    lights.push({ ...light, paired: true, importance: 5, fixture: 'under-cabinet-strip' });
+  }
+  return lights;
 }
 
 export function addArchitecturalFixtures(studio, project, inside, ceiling) {
@@ -70,28 +89,6 @@ export function addArchitecturalFixtures(studio, project, inside, ceiling) {
       add(new T.CircleGeometry(0.044, 20), spot, sx, y - 0.0007, sz).rotation.x = Math.PI / 2;
       lights.push({ ...areaLight([sx, y - 0.0007, sz], [0.031, 0, 0], [0, 0, 0.031], down, spotColor), paired: true });
     }
-  }
-
-  const taskColor = [31, 18.3, 8.3];
-  let task;
-  for (const item of project.items) {
-    if (item.type !== 'wall' && item.type !== 'shelf') continue;
-    if (item.partEdits?.bottom?.deleted) continue;
-    const offset = partOffset(item, 'bottom');
-    const width = (item.width - 2 * item.thickness) / 1000, depth = item.depth / 1000;
-    const y = (item.elevation + offset.y) / 1000 - 0.004;
-    if (y < 1.05 || y >= h) continue;
-    const angle = T.MathUtils.degToRad(item.rotation);
-    const front = depth / 2 - Math.min(0.044, depth * 0.20) + offset.z / 1000;
-    const x = (item.x + Math.cos(angle) * offset.x) / 1000 + Math.sin(angle) * front;
-    const z = (item.z - Math.sin(angle) * offset.x) / 1000 + Math.cos(angle) * front;
-    const across = [Math.cos(angle) * width * 0.44, 0, -Math.sin(angle) * width * 0.44];
-    const along = [Math.sin(angle) * 0.017, 0, Math.cos(angle) * 0.017];
-    if (Math.abs(x) + Math.abs(across[0]) + Math.abs(along[0]) >= w / 2
-      || Math.abs(z) + Math.abs(across[2]) + Math.abs(along[2]) >= d / 2) continue;
-    task ??= litSurface(taskColor, 5);
-    add(new T.PlaneGeometry(width * 0.88, 0.034), task, x, y, z).rotation.set(Math.PI / 2, angle, 0, 'YXZ');
-    lights.push({ ...areaLight([x, y, z], across, along, down, taskColor), paired: true, importance: 4 });
   }
 
   return { lights, cove };

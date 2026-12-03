@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { partOffsetLimit } from './cabinet-parts.js';
-import { axisProjection, dragCoordinate, normalizeRotation } from './viewport-math.js';
+import { axisProjection, dragCoordinate, modelEuler, rotateOnAxis } from './viewport-math.js';
 
 const up = new T.Vector3(0, 1, 0);
 const itemTools = ['select', 'move', 'rotate'];
@@ -52,9 +52,9 @@ export function bindViewportInteractions(viewport, props) {
     return raycaster.ray.intersectPlane(plane, new T.Vector3());
   }
 
-  function angleAtPointer(plane, center) {
+  function ringDirection(plane, center) {
     const point = planePoint(plane);
-    return point && Math.atan2(point.x - center.x, point.z - center.z);
+    return point && point.sub(center).normalize();
   }
 
   function start(event) {
@@ -73,13 +73,14 @@ export function bindViewportInteractions(viewport, props) {
     if (partMode && itemId === selected && !partId) return;
     const initial = target.position.clone();
     const initialWorld = target.getWorldPosition(new T.Vector3());
-    const initialYaw = target.rotation.y;
+    const initialOrientation = target.quaternion.clone();
     const center = gizmos.root.position.clone();
-    const plane = new T.Plane(up, -(tool === 'rotate' ? center.y : initialWorld.y));
-    const anchor = tool === 'rotate' ? angleAtPointer(plane, center)
+    const plane = tool === 'rotate' ? new T.Plane().setFromNormalAndCoplanarPoint(handle.direction, center)
+      : new T.Plane(up, -initialWorld.y);
+    const anchor = tool === 'rotate' ? ringDirection(plane, center)
       : handle ? axisProjection(raycaster.ray, center, handle.direction) : planePoint(plane);
     if (anchor === null) return;
-    drag = { target, initial, initialWorld, initialYaw, center, plane, anchor, tool, handle, changes: null };
+    drag = { target, initial, initialWorld, initialOrientation, center, plane, anchor, tool, handle, changes: null };
     controls.enabled = false;
     if (itemId !== selected || partId !== selectedPart) onSelect(itemId, partId);
   }
@@ -94,16 +95,13 @@ export function bindViewportInteractions(viewport, props) {
     if (event.pointerId !== press?.id || !drag) return;
     if (!drag.changes && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4) return;
     cast(event);
-    const { target, initial, initialWorld, initialYaw, center, plane, anchor, tool, handle } = drag;
+    const { target, initial, initialWorld, initialOrientation, center, plane, anchor, tool, handle } = drag;
     const { project: { room }, snap } = props.current;
     if (tool === 'rotate') {
-      const angle = angleAtPointer(plane, center);
-      if (angle === null) return;
-      const delta = T.MathUtils.radToDeg(angle - anchor);
-      const step = snap ? 15 : 1;
-      const rotation = normalizeRotation(T.MathUtils.radToDeg(initialYaw) + Math.round(delta / step) * step);
-      target.rotation.y = T.MathUtils.degToRad(rotation);
-      drag.changes = { rotation };
+      const direction = ringDirection(plane, center);
+      if (!direction || direction.lengthSq() === 0) return;
+      drag.changes = rotateOnAxis(initialOrientation, handle.direction, anchor, direction, target.rotation);
+      target.rotation.copy(modelEuler(drag.changes));
     } else if (target.userData.partId) {
       const position = initialWorld.clone();
       if (handle) {
@@ -149,7 +147,7 @@ export function bindViewportInteractions(viewport, props) {
   function cancel() {
     if (drag) {
       drag.target.position.copy(drag.initial);
-      drag.target.rotation.y = drag.initialYaw;
+      drag.target.quaternion.copy(drag.initialOrientation);
       redraw(drag.target);
     }
     press = drag = null;

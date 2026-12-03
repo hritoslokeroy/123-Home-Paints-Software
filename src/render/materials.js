@@ -1,7 +1,9 @@
 export const surfaceDetails = {
   ceramic: { frequency: 2.7, relief: 0.28, variation: 0.13, roughness: 0.48 },
   quartz: { frequency: 0.85, relief: 0.043, variation: 0.18, roughness: 0.26 },
-  stoneFloor: { frequency: 0.71, relief: 0.065, variation: 0.24, roughness: 0.38, tile: 0.60 },
+  granite: { frequency: 1.35, relief: 0.036, variation: 0.23, roughness: 0.24 },
+  glazedTile: { frequency: 1.4, relief: 0.036, variation: 0.05, roughness: 0.27 },
+  texturedTile: { frequency: 2.85, relief: 0.39, variation: 0.23, roughness: 0.62 },
   satin: { frequency: 2.4, relief: 0.031, variation: 0.035, roughness: 0.46 },
 };
 
@@ -74,17 +76,9 @@ export function sampleSurface(detail, x, y, z, normal, color) {
   normal[1] = by * inverse;
   normal[2] = bz * inverse;
 
-  let tint = 1 + detail.variation * value;
-  let roughness = detail.roughness + value * 0.13;
-  if (detail.tile && horizontal) {
-    const tx = x / detail.tile, tz = z / detail.tile;
-    const seam = Math.min(Math.abs(tx - Math.round(tx)), Math.abs(tz - Math.round(tz)));
-    const grout = Math.max(0, 1 - seam * detail.tile / 0.003);
-    tint *= 1 - grout * 0.34;
-    roughness += grout * 0.3;
-  }
+  const tint = 1 + detail.variation * value;
   color[0] *= tint;
   color[1] *= tint;
   color[2] *= tint;
-  return roughness;
+  return detail.roughness + value * 0.13;
 }

@@ -36,3 +36,21 @@ test('project files preserve cabinet openings, offsets, and deleted parts', () =
   project.items[0].partEdits['shelf-2'].y = '50';
   assert.throws(() => parseProjectFile(serializeProject(project)), /invalid cabinet part edit/);
 });
+
+test('a project file keeps countertop, sink, surface finish and three-axis settings', () => {
+  const project = sampleProject();
+  Object.assign(project.room, {
+    wallColor: '#eee5d8', floorColor: '#d8cec1', flooring: 'marble',
+    wallTiles: { layout: 'square', texture: 'textured', color: '#c7bca8' },
+  });
+  Object.assign(project.items[0], {
+    rotationX: 23, rotationZ: 351,
+  });
+  const base = project.items.find(item => item.type === 'base');
+  Object.assign(base, { countertop: { material: 'grey-granite', left: 41, right: 85, thickness: 35 }, sink: true });
+  const serialized = serializeProject(project);
+  assert.equal(JSON.parse(serialized).version, 3);
+  assert.deepEqual(parseProjectFile(serialized), project);
+  base.countertop.right = -5;
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid countertop/);
+});

@@ -13,10 +13,11 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 ## Design, render, and export
 
 1. Choose a model from the library or on the canvas. Press **F** to focus the viewport on the selected model and **Ctrl+C** to duplicate it. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
-2. Use **Rotate model** and drag the ring to turn the selected model around its vertical axis. Press **Space** or choose **45°** in the Inspector to turn it by 45°. Snap uses 50 mm increments for movement and 15° increments when dragging the rotation ring.
+2. Use **Rotate model** and drag the red **X**, green **Y**, or blue **Z** ring in 3D. The 2D floor plan shows the **Y** ring. Enter angles in the Inspector or press **Space** to turn 45° around Y. Snap sets the movement increment to 50 mm.
 3. Switch between the **2D** floor plan and the **3D** perspective view. As you orbit in 3D, walls between the camera and the room hide automatically. Choose **Render** for the current camera or an interior angle, then save the result as a PNG.
 4. Select a cabinet and choose **Open cabinet** to swing its doors or pull out its drawers. The **Focus cabinet** crosshair brings it closer. Click an individual part in the viewport or choose it from the **Cabinet part** list. Drag it with **Move**, use the colored X, Y, and Z arrows, or enter offsets in the Inspector. Press **Delete** or choose **Delete part** to remove it. **Edit parts** works on closed cabinets and open shelving. Use **Done editing** to return to moving the whole cabinet.
-5. Open **Cut list** to review the panel schedule and export a CSV. Deleting a board removes it from the schedule. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
+5. Select a lower cabinet to add granite or a sink. Pick the countertop material, slab thickness, and separate left and right overhangs in **Countertop and sink**. Open the **Room** tab to choose wall paint, backsplash tile layout and texture, and the floor material and color.
+6. Open **Cut list** to review the panel schedule and export a CSV. The countertop row uses the selected stone and slab dimensions. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
 
 Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors use aluminium G-profile handles fitted along the top edge of each front.
 
@@ -24,7 +25,7 @@ Projects save automatically on the computer. From **My projects**, choose **Expo
 
 ## CPU rendering
 
-The offline renderer uses up to two CPU workers for soft shadows, indirect light, and material reflections. Select **Interior** for an eye-level image with straight verticals. **Architectural** lighting adds recessed ceiling lights where room height allows, warm cove lighting where cabinets leave enough clearance, and task lights under wall cabinets and shelves. **Daylight** and **Soft evening** are also available.
+The offline renderer uses up to two CPU workers for soft shadows, indirect light, and material reflections. Select **Interior** for an eye-level image with straight verticals. Wall cabinets and open shelves have automatic warm LED strips below their bottom panels in every 3D lighting mode. **Architectural** lighting also adds recessed ceiling lights and warm coves where there is clearance. **Daylight** and **Soft evening** are also available.
 
 | Preset | Default size | When to use it |
 | --- | --- | --- |

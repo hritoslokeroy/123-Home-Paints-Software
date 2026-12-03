@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { buildModel, buildRoom, disposeModel, renderGeometry, roomWindow } from '../models.js';
 import { wallIsVisible } from '../viewport-math.js';
-import { addArchitecturalFixtures, areaLight, litSurface } from './fixtures.js';
+import { addArchitecturalFixtures, areaLight, litSurface, underCabinetLights } from './fixtures.js';
 import { surfaceDetails } from './materials.js';
 import gardenImage from './garden.webp?inline';
 
@@ -168,6 +168,7 @@ export async function buildRenderScene(project, camera, lighting) {
       }
     }
     studio.updateMatrixWorld(true);
+    illumination.lights.push(...underCabinetLights(studio, camera.plan));
     const packed = packMeshes(studio, evening);
     return { ...packed, lighting: illumination };
   } finally {

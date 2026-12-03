@@ -1,0 +1,53 @@
+export const countertopMaterials = {
+  quartz: { name: 'Cream Quartz', color: '#e2d9c8', grains: ['#a89a7a30', '#fff9e5b0'] },
+  'black-granite': { name: 'Black Granite', color: '#272829', grains: ['#0f1113b0', '#757b7f72', '#a7a59b54'] },
+  'grey-granite': { name: 'Grey Granite', color: '#8b8982', grains: ['#33352f89', '#d7d4c6a0', '#f5f1e286'] },
+  'brown-granite': { name: 'Brown Granite', color: '#615043', grains: ['#2c262399', '#ab937caa', '#d4b29e7a'] },
+};
+
+export const wallTileLayouts = {
+  none: { name: 'No tiles' },
+  subway: { name: 'Subway tiles', width: 0.20, height: 0.10, staggered: true },
+  square: { name: 'Square tiles', width: 0.16, height: 0.16 },
+  large: { name: 'Large rectangular tiles', width: 0.60, height: 0.30 },
+};
+
+export const wallTileTextures = {
+  glazed: { name: 'Glossy glaze', roughness: 0.24, surface: 'glazedTile' },
+  matte: { name: 'Matte ceramic', roughness: 0.54, surface: 'ceramic' },
+  textured: { name: 'Textured stone', roughness: 0.73, surface: 'texturedTile' },
+  marble: { name: 'Veined marble', roughness: 0.32, surface: 'glazedTile' },
+};
+
+export const floorMaterials = {
+  oak: { name: 'Natural oak', color: '#c9ab83', wood: true },
+  walnut: { name: 'Walnut planks', color: '#977252', wood: true },
+  stone: { name: 'Honed stone', color: '#b7b1a3', texture: 'textured', roughness: 0.63 },
+  porcelain: { name: 'Porcelain tiles', color: '#dfd9ca', texture: 'glazed', roughness: 0.33 },
+  marble: { name: 'Veined marble', color: '#eeeae3', texture: 'marble', roughness: 0.31 },
+};
+
+export const countertopOverhangLimit = 6000;
+export const defaultWallColor = '#e7dfcd';
+
+export function canFitCountertop(template) {
+  return Boolean(template?.countertop || template?.id === 'console');
+}
+
+export function maxCountertopThickness(item) {
+  return Math.min(100, Math.max(30, item.height - 90 - 2 * item.thickness));
+}
+
+export function countertopSettings(item) {
+  const overhang = item.type === 'island' ? 55 : 2;
+  const { material = 'quartz', left = overhang, right = overhang, thickness = 30 } = item.countertop ?? {};
+  return { material, left, right, thickness: Math.min(thickness, maxCountertopThickness(item)) };
+}
+
+export function sinkEnabled(item) {
+  return item.sink ?? item.type === 'sink';
+}
+
+export function wallTileSettings(room, staged) {
+  return { layout: staged ? 'subway' : 'none', texture: 'matte', color: '#d8cdb8', ...room.wallTiles };
+}

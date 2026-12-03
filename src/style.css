@@ -158,6 +158,14 @@ h1, h2, h3, p { margin: 0; }
 .part-editor p { font-size: 11px; color: #777062; margin-top: 9px; line-height: 1.45; }
 .part-placement .dimension-grid { margin: 9px 0; }
 .part-placement .button { min-height: 33px; font-size: 11px; color: #a16550; }
+.rotation-fields { margin-top: 9px; }
+.surface-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.surface-actions .button { min-height: 32px; font-size: 11px; }
+.surface-field { display: grid; gap: 5px; margin: 9px 0; color: #777062; font-size: 11px; font-weight: 650; }
+.surface-field .select-input { width: 100%; min-width: 0; }
+.surface-color { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 9px 0; color: #777062; font-size: 11px; font-weight: 650; }
+.surface-color > span:last-child { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.surface-color input { width: 31px; height: 24px; padding: 2px; border: 1px solid #e5ddd0; border-radius: 4px; background: #f9f7f1; cursor: pointer; }
 .delete-button { width: 36px; height: 33px; border: 1px solid #eddfd2; color: #a16550; background: #fbf6ee; }
 .object-list button { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; text-align: left; border-radius: 5px; width: 100%; background: transparent; font-size: 11px; padding: 6px; color: #70695d; }
 .object-list button:hover, .object-list button.active { background: #f4e9dd; color: #984d31; }

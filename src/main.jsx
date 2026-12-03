@@ -15,6 +15,10 @@ import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
 import { deleteRender, loadRenders, storeRender } from './render-storage';
+import {
+  canFitCountertop, countertopMaterials, countertopOverhangLimit, countertopSettings, defaultWallColor,
+  floorMaterials, maxCountertopThickness, sinkEnabled, wallTileLayouts, wallTileSettings, wallTileTextures,
+} from './surface-options';
 import { normalizeRotation } from './viewport-math';
 import './style.css';
 
@@ -62,15 +66,32 @@ function downloadOutput(kind, basename, content) {
 }
 
 function NumberField({ label, value, onChange, min, max, unit = 'mm' }) {
+  const angle = unit === '°';
   return <label className="number-field"><span>{label}</span><span className="number-input">
-    <input type="number" min={min} max={max} key={value} defaultValue={value} onBlur={event => {
+    <input type="number" min={angle ? undefined : min} max={angle ? undefined : max} key={value} defaultValue={value} onBlur={event => {
       const raw = event.currentTarget.value;
-      const next = raw === '' ? value : Math.min(max, Math.max(min, Math.round(Number(raw))));
+      const number = Number(raw);
+      const next = raw === '' || !Number.isFinite(number) ? value
+        : angle ? normalizeRotation(number) : Math.min(max, Math.max(min, Math.round(number)));
       event.currentTarget.value = next;
       if (next !== value && Number.isFinite(next)) onChange(next);
     }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
     <span>{unit}</span>
   </span></label>;
+}
+
+function FinishSelect({ label, options, value, onChange }) {
+  return <label className="surface-field"><span>{label}</span>
+    <select className="select-input" value={value} onChange={event => onChange(event.target.value)}>
+      {Object.entries(options).map(([id, option]) => <option key={id} value={id}>{option.name}</option>)}
+    </select>
+  </label>;
+}
+
+function ColorField({ label, value, onChange }) {
+  return <label className="surface-color"><span>{label}</span>
+    <span><input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />{value.toUpperCase()}</span>
+  </label>;
 }
 
 function Catalog({ onAdd, thumbnails }) {
@@ -115,6 +136,77 @@ function CabinetPartEditor({ item, components, selected, select, update, remove 
   </section>;
 }
 
+function restoreCabinetParts(item, ids) {
+  const deleted = ids.filter(id => item.partEdits?.[id]?.deleted);
+  if (!deleted.length) return {};
+  const partEdits = { ...item.partEdits };
+  for (const id of deleted) {
+    const { deleted: _, ...offset } = partEdits[id];
+    if (Object.keys(offset).length) partEdits[id] = offset;
+    else delete partEdits[id];
+  }
+  return { partEdits };
+}
+
+function CountertopControls({ item, components, updateItem }) {
+  const countertop = countertopSettings(item);
+  const hasTop = components.some(part => part.id === 'countertop');
+  const withSink = hasTop && sinkEnabled(item);
+  const updateTop = changes => updateItem(item.id, { countertop: { ...countertop, ...changes } });
+
+  function addGranite() {
+    const material = countertop.material === 'quartz' ? 'black-granite' : countertop.material;
+    updateItem(item.id, { countertop: { ...countertop, material }, ...restoreCabinetParts(item, ['countertop']) });
+  }
+
+  function toggleSink() {
+    if (withSink) {
+      updateItem(item.id, { sink: false });
+    } else {
+      const top = hasTop ? {} : { countertop };
+      updateItem(item.id, { ...top, sink: true, ...restoreCabinetParts(item, ['countertop', 'sink-bowl', 'faucet']) });
+    }
+  }
+
+  return <section className="inspect-section">
+    <h3>Countertop and sink</h3>
+    <div className="surface-actions">
+      {(!hasTop || countertop.material === 'quartz') && <button className="button secondary" type="button" onClick={addGranite}><Plus size={14} /> Add granite</button>}
+      <button className="button secondary" type="button" onClick={toggleSink}>{withSink ? 'Remove sink' : 'Add sink'}</button>
+    </div>
+    {hasTop && <>
+      <FinishSelect label="Countertop material" options={countertopMaterials} value={countertop.material} onChange={material => updateTop({ material })} />
+      <div className="dimension-grid placement">
+        <NumberField label="Left overhang" value={countertop.left} min={0} max={countertopOverhangLimit} onChange={left => updateTop({ left })} />
+        <NumberField label="Right overhang" value={countertop.right} min={0} max={countertopOverhangLimit} onChange={right => updateTop({ right })} />
+        <NumberField label="Slab thickness" value={countertop.thickness} min={12} max={maxCountertopThickness(item)} onChange={thickness => updateTop({ thickness })} />
+      </div>
+    </>}
+  </section>;
+}
+
+function RoomFinishes({ room, staged, updateRoom }) {
+  const tiles = wallTileSettings(room, staged);
+  const floor = floorMaterials[room.flooring];
+  const updateTiles = changes => updateRoom({ wallTiles: { ...tiles, ...changes } });
+  return <>
+    <section className="inspect-section">
+      <h3>Wall finishes</h3>
+      <ColorField label="Wall color" value={room.wallColor ?? defaultWallColor} onChange={wallColor => updateRoom({ wallColor })} />
+      <FinishSelect label="Wall tiles" options={wallTileLayouts} value={tiles.layout} onChange={layout => updateTiles({ layout })} />
+      {tiles.layout !== 'none' && <>
+        <FinishSelect label="Tile texture" options={wallTileTextures} value={tiles.texture} onChange={texture => updateTiles({ texture })} />
+        <ColorField label="Tile color" value={tiles.color} onChange={color => updateTiles({ color })} />
+      </>}
+    </section>
+    <section className="inspect-section">
+      <h3>Floor finishes</h3>
+      <FinishSelect label="Floor material" options={floorMaterials} value={room.flooring} onChange={flooring => updateRoom({ flooring, floorColor: undefined })} />
+      <ColorField label="Floor color" value={room.floorColor ?? floor.color} onChange={floorColor => updateRoom({ floorColor })} />
+    </section>
+  </>;
+}
+
 function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
   const area = (room.width * room.depth / 1e6).toFixed(1);
@@ -140,6 +232,8 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
             <Layers3 size={15} /> {cabinet.editing ? 'Done editing' : 'Edit parts'}
           </button>
         </div>}
+        {canFitCountertop(catalogById[item.type]) && (!cabinet.editing || cabinet.selected?.id === 'countertop')
+          && <CountertopControls item={item} components={cabinet.components} updateItem={updateItem} />}
         {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
           select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
           <section className="inspect-section">
@@ -157,7 +251,10 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
               <NumberField label="X position" value={item.x} min={-room.width / 2} max={room.width / 2} onChange={value => updateItem(item.id, { x: value })} />
               <NumberField label="Z position" value={item.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => updateItem(item.id, { z: value })} />
               <NumberField label="Elevation" value={item.elevation} min={0} max={room.height} onChange={value => updateItem(item.id, { elevation: value })} />
-              <NumberField label="Rotation" value={item.rotation} min={0} max={359} unit="°" onChange={value => updateItem(item.id, { rotation: value })} />
+            </div>
+            <div className="dimension-grid rotation-fields">
+              {[['rotationX', 'X rotation'], ['rotation', 'Y rotation'], ['rotationZ', 'Z rotation']].map(([field, label]) =>
+                <NumberField key={field} label={label} value={item[field] ?? 0} unit="°" onChange={value => updateItem(item.id, { [field]: value })} />)}
             </div>
             {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
           </section>
@@ -175,10 +272,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
           <h3>Room dimensions <span>mm</span></h3>
           <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={room[field]} min={field === 'height' ? 1800 : 2200} max={field === 'height' ? 5000 : 12000} onChange={value => updateRoom({ [field]: value })} />)}</div>
         </section>
-        <section className="inspect-section">
-          <h3>Floor material</h3>
-          <select className="select-input" aria-label="Floor material" value={room.flooring} onChange={event => updateRoom({ flooring: event.target.value })}><option value="oak">Natural oak</option><option value="stone">Honed stone</option></select>
-        </section>
+        <RoomFinishes room={room} staged={project.staged} updateRoom={updateRoom} />
         {project.staged !== undefined && <section className="inspect-section">
           <h3>Room styling</h3>
           <label className="toggle-field"><input type="checkbox" checked={project.staged} onChange={event => toggleStaging(event.target.checked)} /> Architectural accents</label>
@@ -666,7 +760,7 @@ function App() {
         <label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}>{resolutions.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Architectural</option><option>Daylight</option><option>Soft evening</option></select></label>
         <p className="render-hint">{lighting === 'Architectural'
-          ? 'Architectural lighting adds warm ceiling and under-cabinet light where there is space.'
+          ? 'Architectural lighting adds warm ceiling fixtures. Upper cabinets light the backsplash in every 3D lighting mode.'
           : 'Draft is quickest on older PCs. CPU rendering uses up to two workers.'}</p>
         {renderError && <p role="alert" className="render-error">{renderError}</p>}
         <div className="modal-actions"><button className="button secondary" onClick={closeRenderDialog}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div>

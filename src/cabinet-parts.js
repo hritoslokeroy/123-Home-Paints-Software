@@ -1,3 +1,5 @@
+import { countertopMaterials, countertopSettings, sinkEnabled } from './surface-options.js';
+
 export const partOffsetLimit = 12000;
 
 export function hasCabinetParts(template) {
@@ -15,13 +17,17 @@ export function cabinetParts(item, template) {
   const { width: w, height: h, depth: d, thickness: t, type, open } = item;
   const island = type === 'island';
   const toe = template.countertop || type === 'console' ? 90 : 0;
-  const topThickness = template.countertop ? 30 : 0;
+  const countertop = template.countertop || item.countertop ? countertopSettings(item) : null;
+  const topThickness = countertop?.thickness ?? 0;
   const bodyHeight = h - toe - topThickness;
   const innerWidth = w - 2 * t;
   const bodyDepth = d - t;
   const bodyZ = 6 - t / 2;
   const frontEdge = bodyZ + bodyDepth / 2;
   const faceZ = frontEdge + 1 + t / 2;
+  const sink = countertop && sinkEnabled(item);
+  const sinkW = Math.min(w * 0.65, 550, innerWidth - 6);
+  const sinkD = d * 0.60;
   const parts = new Map();
 
   function add(id, name, position, options = {}) {
@@ -39,7 +45,8 @@ export function cabinetParts(item, template) {
       [t, bodyHeight, bodyDepth], ['Side panel', bodyHeight, bodyDepth, t]);
   }
   board('top', 'Top panel', [0, toe + bodyHeight - t / 2, bodyZ],
-    [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t]);
+    [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t],
+    sink ? { cutout: [sinkW, sinkD, 0, -bodyZ] } : undefined);
   board('bottom', 'Bottom panel', [0, toe + t / 2, bodyZ],
     [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t]);
   board('back', 'Back panel', [0, bodyY, -d / 2 + 3],
@@ -116,18 +123,24 @@ export function cabinetParts(item, template) {
     }
   }
 
-  if (template.countertop) {
-    const topW = w + (island ? 110 : 4), topD = d + (island ? 100 : 20);
+  if (countertop) {
+    const { material, left, right } = countertop;
+    const topW = w + left + right, topD = d + (island ? 100 : 20);
+    const topX = (right - left) / 2;
     const topZ = island ? 25 : type === 'sink' ? 0 : 6;
-    const sinkW = Math.min(w * 0.65, 550), sinkD = d * 0.60;
-    board('countertop', 'Countertop', [0, h - topThickness / 2, topZ], [topW, topThickness, topD],
-      ['Countertop', topW, topD, topThickness, 'Cream Quartz'],
-      { style: type === 'sink' ? 'sink-top' : 'quartz', sinkW, sinkD, softened: island });
-    if (type === 'sink') {
-      add('sink-bowl', 'Sink bowl', [0, -39, 0], { parent: 'countertop', style: 'sink-bowl', sinkW, sinkD });
-      add('faucet', 'Faucet', [0, 15, -sinkD * 0.63], { parent: 'countertop', style: 'faucet', sinkD });
+    board('countertop', 'Countertop', [topX, h - topThickness / 2, topZ], [topW, topThickness, topD],
+      ['Countertop', topW, topD, topThickness, countertopMaterials[material].name],
+      { style: 'countertop', material, cutout: sink ? [sinkW, sinkD, -topX, -topZ] : null });
+    if (sink) {
+      add('sink-bowl', 'Sink bowl', [-topX, topThickness / 2 - 54, -topZ],
+        { parent: 'countertop', style: 'sink-bowl', sinkW, sinkD });
+      add('faucet', 'Faucet', [-topX, topThickness / 2, -topZ - sinkD * 0.63],
+        { parent: 'countertop', style: 'faucet', sinkD });
     }
-    if (island && item.decorated) add('fruit-bowl', 'Fruit bowl', [w * 0.15, 35, 50 - topZ], { parent: 'countertop', style: 'fruit' });
+    if (island && item.decorated) {
+      const x = sink ? w * 0.3 : w * 0.15;
+      add('fruit-bowl', 'Fruit bowl', [x - topX, topThickness / 2 + 20, 50 - topZ], { parent: 'countertop', style: 'fruit' });
+    }
   }
 
   if (type === 'shelf') {

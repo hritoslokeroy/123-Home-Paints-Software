@@ -202,6 +202,7 @@ export const Viewport = forwardRef(function Viewport({
       const radius = Math.hypot(selectedItem.width, selectedItem.depth) / 2000 + 0.14;
       gizmos.rotate.scale.setScalar(Math.max(radius, 51 * metersPerPixel));
       for (const arrow of gizmos.arrows) arrow.group.visible = arrow.label.visible = !isPlan || arrow.axis !== 'y';
+      for (const ring of gizmos.rings) ring.group.visible = !isPlan || ring.axis === 'y';
     }
     function reportZoom() {
       const ratio = g.camera.isPerspectiveCamera ? fittedDistance / controls.getDistance() : g.camera.zoom;
@@ -295,7 +296,7 @@ export const Viewport = forwardRef(function Viewport({
         controls.target.copy(model.localToWorld(center));
         const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
         const distance = Math.max(size.x / camera.aspect, size.y) * 0.66 / halfAngle + size.z * 0.46;
-        const direction = new T.Vector3(0.11, 0.15, 1).applyQuaternion(model.quaternion).normalize();
+        const direction = new T.Vector3(0.11, 0.15, 1).applyAxisAngle(new T.Vector3(0, 1, 0), model.rotation.y).normalize();
         camera.position.copy(controls.target).addScaledVector(direction, T.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance));
       } else {
         controls.target.set(center.x, 0, center.z);

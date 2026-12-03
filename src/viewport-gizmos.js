@@ -59,20 +59,26 @@ export function createGizmos() {
     move.add(group, label);
     return { group, label, hit, ...axis };
   });
-  const ringColor = '#328746';
-  const material = new T.MeshBasicMaterial({ color: ringColor, depthTest: false, depthWrite: false, toneMapped: false });
-  const ring = overlay(new T.Mesh(new T.TorusGeometry(1, 0.018, 10, 96), material));
-  const ringHit = new T.Mesh(new T.TorusGeometry(1, 0.075, 8, 96), hitMaterial);
-  ring.rotation.x = ringHit.rotation.x = Math.PI / 2;
-  ringHit.userData.handle = { axis: 'rotate' };
-  const grip = overlay(new T.Mesh(new T.SphereGeometry(0.06, 16, 12), material));
-  grip.position.z = 1;
-  rotate.add(ring, ringHit, grip);
+  const rings = axes.map((axis, index) => {
+    const group = new T.Group();
+    group.name = 'rotate-' + axis.axis;
+    group.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), axis.direction);
+    const radius = 1 + (index - 1) * 0.075;
+    const material = new T.MeshBasicMaterial({ color: axis.color, depthTest: false, depthWrite: false, toneMapped: false });
+    const ring = overlay(new T.Mesh(new T.TorusGeometry(radius, 0.016, 8, 72), material));
+    const hit = new T.Mesh(new T.TorusGeometry(radius, 0.052, 8, 72), hitMaterial);
+    hit.userData.handle = axis;
+    const label = axisLabel(axis.axis, axis.color);
+    label.position.set(radius * Math.cos(index * 1.15), radius * Math.sin(index * 1.15), 0);
+    group.add(ring, hit, label);
+    rotate.add(group);
+    return { group, hit, ...axis };
+  });
 
   function selectHandle(raycaster) {
     if (!root.visible) return null;
     const targets = move.visible ? arrows.filter(arrow => arrow.group.visible).map(arrow => arrow.hit)
-      : rotate.visible ? [ringHit] : [];
+      : rotate.visible ? rings.filter(ring => ring.group.visible).map(ring => ring.hit) : [];
     return raycaster.intersectObjects(targets)[0]?.object.userData.handle ?? null;
   }
 
@@ -88,5 +94,5 @@ export function createGizmos() {
     }
   }
 
-  return { root, move, rotate, arrows, selectHandle, dispose };
+  return { root, move, rotate, arrows, rings, selectHandle, dispose };
 }

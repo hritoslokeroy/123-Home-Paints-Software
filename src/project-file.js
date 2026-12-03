@@ -1,9 +1,11 @@
 import { catalogById, finishById } from './design.js';
 import { partOffsetLimit } from './cabinet-parts.js';
+import { countertopMaterials, countertopOverhangLimit, floorMaterials, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
 const format = '123-home-visualizer';
 const originalVersion = 1;
 const cabinetPartsVersion = 2;
+const finishesVersion = 3;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -13,11 +15,46 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const isId = value => typeof value === 'string' && idPattern.test(value);
 const isName = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 70;
+const isColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const isOption = (options, value) => typeof value === 'string' && Object.hasOwn(options, value);
 
 export function serializeProject(project) {
   const hasCabinetChanges = project.items.some(item => item.open !== undefined || item.partEdits !== undefined);
-  const version = hasCabinetChanges ? cabinetPartsVersion : originalVersion;
+  const { room } = project;
+  const hasFinishes = room.wallColor !== undefined || room.wallTiles !== undefined || room.floorColor !== undefined
+    || !['oak', 'stone'].includes(room.flooring)
+    || project.items.some(item => item.countertop !== undefined || item.sink !== undefined
+      || item.rotationX !== undefined || item.rotationZ !== undefined);
+  const version = hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
+}
+
+function readCountertop(top) {
+  if (!isRecord(top)
+    || (top.material !== undefined && !isOption(countertopMaterials, top.material))
+    || (top.left !== undefined && !between(top.left, 0, countertopOverhangLimit))
+    || (top.right !== undefined && !between(top.right, 0, countertopOverhangLimit))
+    || (top.thickness !== undefined && !between(top.thickness, 12, 100))) {
+    throw new Error('The project contains invalid countertop settings.');
+  }
+  return Object.fromEntries(['material', 'left', 'right', 'thickness'].filter(key => top[key] !== undefined).map(key => [key, top[key]]));
+}
+
+function readRoomFinishes(room) {
+  const { width, depth, height, flooring, wallColor, wallTiles, floorColor } = room;
+  const result = { width, depth, height, flooring };
+  for (const [key, value] of [['wallColor', wallColor], ['floorColor', floorColor]]) {
+    if (value === undefined) continue;
+    if (!isColor(value)) throw new Error('The project contains an invalid room colour.');
+    result[key] = value;
+  }
+  if (wallTiles !== undefined) {
+    if (!isRecord(wallTiles) || !isOption(wallTileLayouts, wallTiles.layout) || !isOption(wallTileTextures, wallTiles.texture) || !isColor(wallTiles.color)) {
+      throw new Error('The project contains invalid wall tile settings.');
+    }
+    result.wallTiles = { layout: wallTiles.layout, texture: wallTiles.texture, color: wallTiles.color };
+  }
+  return result;
 }
 
 function readPartEdits(edits) {
@@ -46,7 +83,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
@@ -57,7 +94,7 @@ export function parseProjectFile(text) {
 
   const { room } = project;
   if (!isRecord(room) || !between(room.width, 2200, 12000) || !between(room.depth, 2200, 12000) ||
-      !between(room.height, 1800, 5000) || !['oak', 'stone'].includes(room.flooring)) {
+      !between(room.height, 1800, 5000) || !isOption(floorMaterials, room.flooring)) {
     throw new Error('The project contains invalid room dimensions or flooring.');
   }
 
@@ -80,9 +117,18 @@ export function parseProjectFile(text) {
       result.open = item.open;
     }
     if (item.partEdits !== undefined) result.partEdits = readPartEdits(item.partEdits);
+    for (const field of ['rotationX', 'rotationZ']) {
+      if (item[field] === undefined) continue;
+      if (!between(item[field], 0, 359)) throw new Error('The project contains an invalid rotation.');
+      result[field] = item[field];
+    }
+    if (item.countertop !== undefined) result.countertop = readCountertop(item.countertop);
+    if (item.sink !== undefined) {
+      if (typeof item.sink !== 'boolean') throw new Error('The project contains an invalid sink setting.');
+      result.sink = item.sink;
+    }
     return result;
   });
 
-  const { width, depth, height, flooring } = room;
-  return { id: project.id, name: project.name, room: { width, depth, height, flooring }, items, staged: project.staged };
+  return { id: project.id, name: project.name, room: readRoomFinishes(room), items, staged: project.staged };
 }
