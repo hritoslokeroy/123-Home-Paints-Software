@@ -1,5 +1,6 @@
 import { catalogById, finishById } from './design.js';
 import { drawerRatioLimit, partDimensions, partOffsetLimit, partSizeLimit } from './cabinet-parts.js';
+import { fabricationFields, lowerHandleOptions, upperHandleOptions } from './cabinet-options.js';
 import { minimumWindowSize, perimeterWalls, roomDimensionLimits, structureLimits, windowMargin, windowTemplates } from './room-structure.js';
 import { countertopMaterials, countertopOverhangLimit, floorMaterials, graniteMaterials, minCountertopThickness, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
@@ -12,6 +13,7 @@ const openingsVersion = 5;
 const semiBaseVersion = 6;
 const fullBaseVersion = 7;
 const customPanelVersion = 8;
+const cabinetParametersVersion = 9;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -38,7 +40,9 @@ export function serializeProject(project) {
   const hasFullBase = project.items.some(item => catalogById[item.type]?.baseSection === 'FULL');
   const hasCustomPanels = project.items.some(item => catalogById[item.type]?.panelCutAxes
     || Object.values(item.partEdits ?? {}).some(edit => partDimensions.some(field => edit?.[field] !== undefined)));
-  const version = hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
+  const hasCabinetParameters = project.cabinetParameters !== undefined || project.items.some(item => item.cabinetOptions !== undefined);
+  const version = hasCabinetParameters ? cabinetParametersVersion : hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion
+    : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
@@ -150,6 +154,27 @@ function readPartEdits(edits) {
   }));
 }
 
+function readCabinetOptions(options, project = false) {
+  const invalid = () => new Error('The project contains invalid cabinet parameters.');
+  if (!isRecord(options)) throw invalid();
+  const result = {};
+  for (const [field, choices] of Object.entries({ externalFinish: finishById, internalFinish: finishById, lowerHandle: lowerHandleOptions, upperHandle: upperHandleOptions })) {
+    if (options[field] === undefined) continue;
+    if (!isOption(choices, options[field])) throw invalid();
+    result[field] = options[field];
+  }
+  for (const [field, { min, max }] of Object.entries(fabricationFields)) {
+    if (options[field] === undefined) continue;
+    if ((!project && field === 'plyThickness') || !between(options[field], min, max)) throw invalid();
+    result[field] = options[field];
+  }
+  if (options.ply !== undefined) {
+    if (project || options.ply !== 'bwp') throw invalid();
+    result.ply = options.ply;
+  }
+  return result;
+}
+
 export function parseProjectItem(item) {
   if (!isRecord(item)) throw new Error('The project contains an invalid model.');
   const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
@@ -163,6 +188,7 @@ export function parseProjectItem(item) {
     throw new Error('The project contains an invalid model, dimension, or finish.');
   }
   const result = { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness };
+  if (item.cabinetOptions !== undefined) result.cabinetOptions = readCabinetOptions(item.cabinetOptions);
   if (decorated !== undefined) result.decorated = decorated;
   if (item.open !== undefined) {
     if (typeof item.open !== 'boolean') throw new Error('The project contains an invalid cabinet opening.');
@@ -204,7 +230,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion, fullBaseVersion, customPanelVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion, fullBaseVersion, customPanelVersion, cabinetParametersVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
@@ -235,5 +261,6 @@ export function parseProjectFile(text) {
   return {
     id: project.id, name: project.name, room: resolvedRoom, items, staged: project.staged,
     ...(project.clientName !== undefined && { clientName: project.clientName }),
+    ...(project.cabinetParameters !== undefined && { cabinetParameters: readCabinetOptions(project.cabinetParameters, true) }),
   };
 }

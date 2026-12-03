@@ -3,14 +3,14 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, Box, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Copy, Crosshair, Folder, Hand, Image, Layers3, Maximize, Minus,
-  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Settings2, Trash2, Undo2,
+  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Settings2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { cabinetParts, changeCabinetPart, hasCabinetParts } from './cabinet-parts';
-import { catalogById, cutCsv, cutParts, emptyProject, makeItem, sampleProject } from './design';
+import { applyCabinetParameters, catalogById, cutCsv, cutParts, cutSpecificationColumns, emptyProject, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
-import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields } from './EditorFields';
+import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields, ViewModes } from './EditorFields';
 import { CabinetMaker } from './CabinetMaker';
 import { copyCabinetForEditing, instantiateModel, isCabinetTemplate, libraryModels, loadModelLibrary, modelLibraryKey } from './model-library';
 import { ModelLibrary } from './ModelLibrary';
@@ -18,6 +18,7 @@ import { ModelSettings } from './ModelSettings';
 import { Projects } from './Projects';
 import { RoomStructureControls } from './RoomStructureControls';
 import { RoomWindowControls } from './RoomWindowControls';
+import { UniversalParameters } from './UniversalParameters';
 import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
 import { fittedWindow, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
@@ -172,6 +173,7 @@ function App() {
   const [roomSelection, setRoomSelection] = useState(null);
   const [inspectorMode, setInspectorMode] = useState('Object');
   const [view, setView] = useState('3D');
+  const [wireframe, setWireframe] = useState(true);
   const [tool, setTool] = useState('select');
   const [snap, setSnap] = useState(true);
   const [zoom, setZoom] = useState(100);
@@ -210,6 +212,7 @@ function App() {
   const selectedComponent = editingParts ? components.find(part => part.id === partEdit.partId) : undefined;
   const parts = useMemo(() => cutParts(project.items), [project.items]);
   const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
+  const fabricationColumns = cutSpecificationColumns(visibleParts);
   const projectRenders = renders.filter(render => render.project === project.id);
   const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
   const slug = fileSlug(project.name);
@@ -310,6 +313,14 @@ function App() {
     projectRef.current = next;
     setLibrary(state => ({ ...state, projects: state.projects.map(entry => entry.id === next.id ? next : entry) }));
     setDirty(true);
+  }
+
+  function applyUniversalParameters(parameters) {
+    const current = projectRef.current;
+    viewport.current?.cancelInteraction();
+    updateProject({ ...current, cabinetParameters: parameters, items: current.items.map(item => applyCabinetParameters(item, parameters)) });
+    setDialog(null);
+    notify('Universal parameters applied.');
   }
 
   function undo() {
@@ -429,9 +440,9 @@ function App() {
   function add(entry, overrides = {}) {
     const current = projectRef.current;
     const across = (entry.item?.type ?? entry.id) === 'island' ? 0 : Math.min(current.room.width / 2 - entry.size[0] / 2, 1650);
-    const modelItem = instantiateModel(entry, {
+    const modelItem = applyCabinetParameters(instantiateModel(entry, {
       x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - entry.size[2] / 2, 1180)), ...overrides,
-    });
+    }), current.cabinetParameters);
     updateProject({ ...current, items: [...current.items, modelItem] });
     select(modelItem.id);
     setTool('move');
@@ -656,10 +667,15 @@ function App() {
     return () => window.removeEventListener('keydown', shortcuts);
   });
 
+  function toggleWireframe() {
+    setWireframe(enabled => !enabled);
+  }
+
   if (maker) return <CabinetMaker initial={maker} models={availableModels.filter(isCabinetTemplate)} thumbnails={thumbnails} snap={snap}
+    wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
     onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
 
-  return <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : ''}`}>
+  return <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : section === 'Design' ? ' design-app' : ''}`}>
     <header className="topbar">
       <button className="brand" onClick={() => setSection('Projects')} title="My projects">
         <span className="brand-symbol"><Box size={22} strokeWidth={1.75} /></span><span><strong>123 Home</strong><small>VISUALIZER</small></span>
@@ -690,13 +706,18 @@ function App() {
       </div>
       <button className="help-link" onClick={() => setDialog('help')}><CircleHelp size={16} /><span>Shortcuts</span></button>
     </nav>}
+    {section === 'Design' && <div className="parameters-bar">
+      <button type="button" className="button secondary" aria-haspopup="dialog" onClick={() => setDialog('parameters')}>
+        <SlidersHorizontal size={15} /> Universal Parameters <ChevronDown size={13} />
+      </button>
+    </div>}
     <main className={roomSetup || section === 'Design' ? 'editor' : 'workspace-page'}>
       <div className={roomSetup ? 'design-layout room-layout' : section === 'Design' ? 'design-layout' : 'design-layout hidden-layout'}>
         {kitchen && <ModelLibrary models={availableModels} thumbnails={thumbnails} location={catalogLocation} onChoose={add}
           removed={removedModels} onRemove={entry => setModelRemoved(entry, true)} onRestore={entry => setModelRemoved(entry, false)} />}
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
-            view={view} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={setRoomSelection} onRoomTransform={moveRoomElement}
+            view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={setRoomSelection} onRoomTransform={moveRoomElement}
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
@@ -708,11 +729,11 @@ function App() {
           </div>
           {view === '3D' && <button className="view-cube" onClick={() => viewport.current?.reset()} title="Reset perspective" aria-label="Reset perspective"><span className="cube-top">TOP</span><span className="cube-left">FRONT</span><span className="cube-right">RIGHT</span></button>}
           <div className="viewport-bottom">
-            <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(value => <button key={value} className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => {
+            <ViewModes view={view} wireframe={wireframe} onWireframe={roomSetup ? undefined : toggleWireframe} onView={value => {
               setView(value);
               if (roomSetup) setTool('structure');
               else if (value === '2D' && tool === 'orbit') setTool('select');
-            }}>{value === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{value}</button>)}</div>
+            }} />
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
@@ -739,8 +760,14 @@ function App() {
         <div className="output-heading"><div><h1>Furniture cut list</h1><p>{project.name}</p></div><button className="button primary" disabled={!visibleParts.length} onClick={() => saveOutput('csv', `${slug}-cut-list`, '\uFEFF' + cutCsv(visibleParts))}><ArrowDownToLine size={17} /> Export CSV</button></div>
         <div className="cut-summary"><div><strong>{new Set(visibleParts.map(part => part.id)).size}</strong><span>Models</span></div><div><strong>{visibleParts.reduce((sum, part) => sum + part.quantity, 0)}</strong><span>Cut pieces</span></div><div><strong>{new Set(visibleParts.map(part => part.material)).size}</strong><span>Materials</span></div></div>
         <div className="cut-table"><div className="cut-filters"><span>Panel schedule</span><select className="select-input" aria-label="Filter cut list by module" value={cutFilter} onChange={event => setCutFilter(event.target.value)}><option value="all">All modules</option>{project.items.filter(entry => parts.some(part => part.id === entry.id)).map((entry, index) => <option key={entry.id} value={entry.id}>{index + 1}. {entry.name}</option>)}</select></div>
-          <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
-            {visibleParts.map(part => <tr key={JSON.stringify([part.id, part.part, part.length, part.width, part.thickness, part.material])}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
+          <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material', ...fabricationColumns.map(([, label]) => label)].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
+            {visibleParts.map(part => {
+              const details = fabricationColumns.map(([key]) => part[key] ?? '');
+              return <tr key={JSON.stringify([part.id, part.part, part.length, part.width, part.thickness, part.material, details])}>
+                <td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td>
+                {fabricationColumns.map(([key], index) => <td key={key}>{details[index]}</td>)}
+              </tr>;
+            })}
             {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet or panel in Kitchen &amp; Furniture to generate its cut dimensions.</td></tr>}
           </tbody></table></div>
         </div>
@@ -754,6 +781,8 @@ function App() {
     </>}
     {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
     {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
+    {dialog === 'parameters' && <UniversalParameters current={project.cabinetParameters}
+      onClose={() => setDialog(null)} onApply={applyUniversalParameters} />}
     {(dialog === 'create' || dialog === 'details') && <Modal title={dialog === 'create' ? 'New project' : 'Project details'} onClose={() => setDialog(null)}>
       <form className="modal-form" onSubmit={saveProjectDetails}>
         <label>Project name<input value={name} required maxLength={70} autoFocus onChange={event => setName(event.target.value)} /></label>

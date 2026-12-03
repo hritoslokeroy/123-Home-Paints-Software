@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { Box, BoxSelect, Layers3, X } from 'lucide-react';
 import { normalizeRotation } from './viewport-math.js';
 
 export const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
@@ -8,16 +8,26 @@ export function IconButton({ icon: Icon, label, size = 18, className = '', ...pr
   return <button type="button" title={label} aria-label={label} className={`icon-button ${className}`} {...props}><Icon size={size} strokeWidth={1.8} /></button>;
 }
 
+export function ViewModes({ view, onView, wireframe, onWireframe }) {
+  return <div className="view-modes" aria-label="View mode">
+    {[['2D', Layers3], ['3D', Box]].map(([mode, Icon]) => <button key={mode} type="button"
+      className={view === mode ? 'active' : ''} aria-pressed={view === mode} onClick={() => onView(mode)}><Icon size={15} />{mode}</button>)}
+    {view === '3D' && onWireframe && <button type="button" className={`wireframe-toggle${wireframe ? ' active' : ''}`}
+      aria-pressed={wireframe} title="Show model edges over shaded surfaces" onClick={onWireframe}><BoxSelect size={15} />Wireframe</button>}
+  </div>;
+}
+
 export function Modal({ title, onClose, children, wide = false }) {
   const dialog = useRef(null);
+  const titleId = useId();
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
     return () => element.close();
   }, []);
-  return <dialog ref={dialog} className={`modal ${wide ? 'modal-wide' : ''}`} onCancel={event => { event.preventDefault(); onClose(); }}
+  return <dialog ref={dialog} aria-labelledby={titleId} className={`modal ${wide ? 'modal-wide' : ''}`} onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="modal-inner"><div className="modal-title"><h2>{title}</h2><IconButton icon={X} label="Close dialog" onClick={onClose} /></div>{children}</div>
+    <div className="modal-inner"><div className="modal-title"><h2 id={titleId}>{title}</h2><IconButton icon={X} label="Close dialog" onClick={onClose} /></div>{children}</div>
   </dialog>;
 }
 

@@ -102,7 +102,14 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
   const ratios = item.drawerRatios ?? template.drawerRatios;
   const cabinetModule = hasCabinetParts(template);
   const panel = template.panelCutAxes;
+  const external = item.cabinetOptions?.externalFinish;
+  const activeFinish = external ?? item.finish;
   const focusLabel = cabinetModule ? 'Focus cabinet' : 'Focus selected object';
+
+  function setFinish(finish) {
+    updateItem(item.id, external ? { cabinetOptions: { ...item.cabinetOptions, externalFinish: finish } } : { finish });
+  }
+
   return <>
     <div className="selected-object">
       <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
@@ -149,9 +156,9 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
           onChange={granite => updateItem(item.id, { granite })} />
       </section>}
       {!panel && <section className="inspect-section finish-section">
-        <h3>Finish</h3>
-        <p className="finish-name">{finishById[item.finish].name}</p>
-        <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={item.finish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${item.finish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => updateItem(item.id, { finish: finish.id })}>{item.finish === finish.id && <Check size={15} />}</button>)}</div>
+        <h3>{external ? 'External finish' : 'Finish'}</h3>
+        <p className="finish-name">{finishById[activeFinish].name}</p>
+        <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={activeFinish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${activeFinish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => setFinish(finish.id)}>{activeFinish === finish.id && <Check size={15} />}</button>)}</div>
       </section>}
       {children}
     </>}

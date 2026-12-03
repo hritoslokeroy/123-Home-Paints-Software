@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Box, Hand, Layers3, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, Save, Settings2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Hand, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, Save, Settings2, Undo2 } from 'lucide-react';
 import { cabinetParts, changeCabinetPart } from './cabinet-parts.js';
-import { catalogById, defaultRoom } from './design.js';
-import { FinishSelect, IconButton, Modal } from './EditorFields.jsx';
+import { applyCabinetParameters, catalogById, defaultRoom } from './design.js';
+import { FinishSelect, IconButton, Modal, ViewModes } from './EditorFields.jsx';
 import { baseSections, createCabinetPreset, instantiateModel, modelCategories } from './model-library.js';
 import { ModelLibrary } from './ModelLibrary.jsx';
 import { ModelSettings } from './ModelSettings.jsx';
@@ -15,7 +15,7 @@ const workbench = {
 const tools = [['select', MousePointer2, 'Select cabinet part (V)'], ['move', Move, 'Move cabinet part (M)'],
   ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
 
-export function CabinetMaker({ initial, models, thumbnails, snap, onBack, onSave }) {
+export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onWireframe, parameters, onBack, onSave }) {
   const [history, setHistory] = useState(initial);
   const [partEdit, setPartEdit] = useState(null);
   const [view, setView] = useState('3D');
@@ -62,7 +62,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, onBack, onSave
   }
 
   function chooseTemplate(entry) {
-    const model = instantiateModel(entry, { elevation: 0 });
+    const model = applyCabinetParameters(instantiateModel(entry, { elevation: 0 }), parameters);
     revise(() => ({ item: model, category: entry.category, baseSection: entry.baseSection ?? 'FULL' }));
     setPartEdit(null);
     setTool(view === '3D' ? 'orbit' : 'pan');
@@ -169,7 +169,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, onBack, onSave
         <ModelLibrary models={models} thumbnails={thumbnails} onChoose={chooseTemplate} picker />
         <section className="viewport" aria-label="Cabinet workbench">
           <Viewport ref={viewport} project={scene} selected={itemId} partMode={editing} selectedPart={selected?.id ?? null}
-            view={view} tool={activeTool} snap={snap} roomSetup={false} onTransform={updateItem} onPartTransform={updatePart}
+            view={view} wireframe={wireframe} tool={activeTool} snap={snap} roomSetup={false} onTransform={updateItem} onPartTransform={updatePart}
             onSelect={(_id, partId) => { if (editing) selectPart(partId); }} />
           <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Top view'}</div>
             <IconButton icon={Maximize} label="Fit cabinet to viewport" className="fit-button" size={17} disabled={!item} onClick={fitCabinet} /></div>
@@ -180,8 +180,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, onBack, onSave
           </div>
           {!item && <p className="maker-empty">Choose a cabinet template to start.</p>}
           <div className="viewport-bottom">
-            <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(mode => <button key={mode} type="button" className={view === mode ? 'active' : ''}
-              aria-pressed={view === mode} onClick={() => chooseView(mode)}>{mode === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{mode}</button>)}</div>
+            <ViewModes view={view} onView={chooseView} wireframe={wireframe} onWireframe={onWireframe} />
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} />
               <IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>

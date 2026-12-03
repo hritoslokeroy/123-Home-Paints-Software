@@ -112,7 +112,6 @@ export function bindRoomInteractions(viewport, props) {
   }
 
   function updateScene() {
-    renderer.shadowMap.needsUpdate = true;
     viewport.invalidate();
   }
 

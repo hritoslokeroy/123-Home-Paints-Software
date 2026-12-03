@@ -1,4 +1,4 @@
-import { cabinetParts } from './cabinet-parts.js';
+import { cabinetParts, hasCabinetParts } from './cabinet-parts.js';
 import { graniteMaterials } from './surface-options.js';
 
 export const finishes = [
@@ -64,6 +64,22 @@ export function makeItem(type, overrides = {}) {
   };
 }
 
+export function applyCabinetParameters(item, parameters) {
+  const template = catalogById[item.type];
+  const filler = template?.category === 'Filler';
+  if (!parameters || (!filler && !hasCabinetParts(template))) return item;
+  const { plyThickness, ...finishesAndFittings } = parameters;
+  const options = { ...item.cabinetOptions };
+  for (const [field, value] of Object.entries(finishesAndFittings)) {
+    if (!filler || field === 'externalFinish' || field === 'exteriorEdgebanding') options[field] = value;
+  }
+  if (plyThickness !== undefined) options.ply = 'bwp';
+  const thicknessAxis = filler ? template.panelCutAxes[2] : 'thickness';
+  const thickness = plyThickness ?? item[thicknessAxis];
+  if (thickness === item[thicknessAxis] && Object.entries(options).every(([key, value]) => item.cabinetOptions?.[key] === value)) return item;
+  return { ...item, [thicknessAxis]: thickness, cabinetOptions: options };
+}
+
 export function sampleProject() {
   const placement = (type, id, x, z, parameters = {}) => makeItem(type, { id, x, z, ...parameters });
   return {
@@ -91,26 +107,46 @@ export function emptyProject(name, clientName = '') {
   return { id: crypto.randomUUID(), name, room: { ...defaultRoom }, items: [], staged: false, ...(clientName && { clientName }) };
 }
 
+function cutSpecifications(item, exteriorFace) {
+  const { externalFinish, internalFinish, interiorEdgebanding, exteriorEdgebanding, ply } = item.cabinetOptions ?? {};
+  const edgebanding = exteriorFace ? exteriorEdgebanding : interiorEdgebanding;
+  return {
+    ...(ply === 'bwp' && { core: 'BWP plywood' }),
+    ...(exteriorFace && externalFinish && { externalFinish: finishById[externalFinish].name }),
+    ...(exteriorFace !== 'all' && internalFinish && { internalFinish: finishById[internalFinish].name }),
+    ...(edgebanding !== undefined && { edgebanding }),
+  };
+}
+
 export function cutParts(items) {
   return items.flatMap(item => {
     const template = catalogById[item.type];
     if (template?.panelCutAxes) {
       const [length, width, thickness] = template.panelCutAxes.map(axis => item[axis]);
       const material = template.granite ? graniteMaterials[item.granite ?? template.granite].name : 'Plywood';
-      return [{ id: item.id, cabinet: item.name, part: template.name, quantity: 1, length, width, thickness, material }];
+      const specifications = template.granite ? {} : cutSpecifications(item, 'all');
+      return [{ id: item.id, cabinet: item.name, part: template.name, quantity: 1, length, width, thickness, material, ...specifications }];
     }
     const rows = new Map();
     for (const component of cabinetParts(item, template)) {
       if (!component.cut) continue;
       const finish = component.style === 'slab' ? item.finish : component.material === 'skirting' ? template.skirtingFinish : template.caseFinish ?? item.finish;
-      const [part, length, width, thickness, material = finishById[finish].name] = component.cut;
-      const key = JSON.stringify([part, length, width, thickness, material]);
+      const specifications = component.style === 'countertop' ? {} : cutSpecifications(item, component.exteriorFace);
+      const [part, length, width, thickness, material = specifications.externalFinish ?? specifications.internalFinish ?? finishById[finish].name] = component.cut;
+      const key = JSON.stringify([part, length, width, thickness, material, specifications]);
       const previous = rows.get(key);
       if (previous) previous.quantity += 1;
-      else rows.set(key, { id: item.id, cabinet: item.name, part, quantity: 1, length, width, thickness, material });
+      else rows.set(key, { id: item.id, cabinet: item.name, part, quantity: 1, length, width, thickness, material, ...specifications });
     }
     return [...rows.values()];
   });
+}
+
+export function cutSpecificationColumns(parts) {
+  const columns = [
+    ['core', 'Core material'], ['externalFinish', 'External finish'], ['internalFinish', 'Internal finish'], ['edgebanding', 'Edgebanding (mm)'],
+  ];
+  return columns.filter(([key]) => parts.some(part => part[key] !== undefined));
 }
 
 export function cutCsv(parts) {
@@ -119,7 +155,8 @@ export function cutCsv(parts) {
     const safe = typeof value === 'string' && /^(?:\s*[=+\-@]|[\t\r\n])/.test(text) ? "'" + text : text;
     return '"' + safe.replaceAll('"', '""') + '"';
   };
-  const rows = parts.map(p => [p.cabinet, p.part, p.quantity, p.length, p.width, p.thickness, p.material]);
-  return [['Cabinet', 'Part', 'Quantity', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'], ...rows]
+  const columns = cutSpecificationColumns(parts);
+  const rows = parts.map(p => [p.cabinet, p.part, p.quantity, p.length, p.width, p.thickness, p.material, ...columns.map(([key]) => p[key] ?? '')]);
+  return [['Cabinet', 'Part', 'Quantity', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material', ...columns.map(([, label]) => label)], ...rows]
     .map(row => row.map(escape).join(',')).join('\r\n');
 }

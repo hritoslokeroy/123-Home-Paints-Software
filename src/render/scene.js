@@ -70,8 +70,7 @@ function packMeshes(group, evening) {
   const vertex = new T.Vector3(), normalMatrix = new T.Matrix3();
   let vertexOffset = 0, triangleOffset = 0;
 
-  for (const { mesh, geometry } of meshes) {
-    const material = mesh.material;
+  function registerMaterial(material, studioFloor) {
     if (!materialIds.has(material)) {
       const map = material.map;
       if (map && !textures.has(map)) {
@@ -93,9 +92,13 @@ function packMeshes(group, evening) {
         coveReceiver: material.userData.coveReceiver,
         surface: surfaceDetails[material.userData.renderSurface],
         map: textures.get(map),
-        studioFloor: Boolean(mesh.userData.studioFloor),
+        studioFloor,
       });
     }
+    return materialIds.get(material);
+  }
+
+  for (const { mesh, geometry } of meshes) {
     const localPositions = geometry.getAttribute('position');
     const localNormals = geometry.getAttribute('normal');
     const texcoords = geometry.getAttribute('uv');
@@ -108,14 +111,16 @@ function packMeshes(group, evening) {
       uv[index * 2 + 1] = texcoords?.getY(i) ?? 0;
     }
     const index = geometry.index;
-    const count = (index?.count ?? localPositions.count) / 3;
-    const materialId = materialIds.get(material);
-    for (let i = 0; i < count; i++) {
-      const start = (triangleOffset + i) * 3;
-      for (let c = 0; c < 3; c++) triangles[start + c] = vertexOffset + (index ? index.getX(i * 3 + c) : i * 3 + c);
-      materialIndices[triangleOffset + i] = materialId;
+    const split = Array.isArray(mesh.material);
+    const segments = split ? geometry.groups : [{ start: 0, count: index?.count ?? localPositions.count }];
+    for (const { start, count, materialIndex } of segments) {
+      const material = split ? mesh.material[materialIndex] : mesh.material;
+      const materialId = registerMaterial(material, Boolean(mesh.userData.studioFloor));
+      for (let i = start; i < start + count; i += 3) {
+        for (let c = 0; c < 3; c++) triangles[triangleOffset * 3 + c] = vertexOffset + (index ? index.getX(i + c) : i + c);
+        materialIndices[triangleOffset++] = materialId;
+      }
     }
-    triangleOffset += count;
     vertexOffset += localPositions.count;
   }
   return { positions, normals, uv, triangles, materialIndices, materials };
@@ -176,7 +181,7 @@ export async function buildRenderScene(project, camera, lighting) {
     disposeModel(studio);
     const fixtures = new Set();
     studio.traverse(mesh => {
-      if (mesh.material?.userData.renderFixture) fixtures.add(mesh.material);
+      if (mesh.material?.userData?.renderFixture) fixtures.add(mesh.material);
     });
     for (const material of fixtures) material.dispose();
     ground.material.dispose();

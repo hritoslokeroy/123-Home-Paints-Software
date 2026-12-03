@@ -9,6 +9,7 @@ import { modelEuler } from './viewport-math.js';
 const materials = new Map();
 const textures = new Map();
 const unitBox = new T.BoxGeometry();
+const finishedBoxes = new Map();
 const roundedBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.025);
 const renderRoundedBox = new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
 // The open channel faces out from the fascia, and the tabs wrap the top edge.
@@ -80,6 +81,34 @@ function wood(finish) {
     materials.set(finish, new T.MeshStandardMaterial({ map: grain(light, dark), roughness: 0.79 }));
   }
   return materials.get(finish);
+}
+
+function finishMaterial(id) {
+  const finish = finishById[id];
+  if (finish.kind === 'wood') return wood(id);
+  const material = standard(finish.color, 0.59);
+  material.userData.renderSurface = 'satin';
+  return material;
+}
+
+function finishedBox(exteriorFace) {
+  if (!finishedBoxes.has(exteriorFace)) {
+    const faces = ['right', 'left', 'top', 'bottom', 'front', 'back'];
+    const inside = [], outside = [];
+    for (const { start, count, materialIndex } of unitBox.groups) {
+      const face = faces[materialIndex];
+      const exterior = exteriorFace === 'fascia' ? face !== 'back' : face === exteriorFace;
+      const indices = exterior ? outside : inside;
+      for (let i = start; i < start + count; i++) indices.push(unitBox.index.getX(i));
+    }
+    const geometry = unitBox.clone();
+    geometry.setIndex([...inside, ...outside]);
+    geometry.clearGroups();
+    geometry.addGroup(0, inside.length, 0);
+    geometry.addGroup(inside.length, outside.length, 1);
+    finishedBoxes.set(exteriorFace, geometry);
+  }
+  return finishedBoxes.get(exteriorFace);
 }
 
 function countertopMaterial(id) {
@@ -170,6 +199,23 @@ function buildCabinet(root, item, template, body) {
   const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
   const partMaterials = { plywood, dark, metal, skirting: template.skirtingFinish ? wood(template.skirtingFinish) : undefined };
+  const { externalFinish, internalFinish } = item.cabinetOptions ?? {};
+  const exterior = externalFinish ? finishMaterial(externalFinish) : null;
+  const interior = internalFinish ? finishMaterial(internalFinish) : null;
+
+  function buildBoard(group, part, baseMaterial) {
+    const inner = part.cut && interior ? interior : baseMaterial;
+    const outer = exterior ?? baseMaterial;
+    if (part.cutout) {
+      cutoutPanel(group, part.size, part.cutout, inner);
+      return;
+    }
+    const split = part.exteriorFace && part.exteriorFace !== 'all' && inner !== outer;
+    const material = part.exteriorFace === 'all' ? outer : split ? [inner, outer] : inner;
+    const mesh = box(group, ...part.size.map(m), m(part.center ?? 0), 0, m(part.centerZ ?? 0), material);
+    if (split) mesh.geometry = finishedBox(part.exteriorFace);
+  }
+
   for (const part of cabinetParts(item, template)) {
     const group = new T.Group();
     group.name = part.id;
@@ -183,11 +229,12 @@ function buildCabinet(root, item, template, body) {
 
     switch (part.style) {
       case 'slab':
-        box(group, ...part.size.map(m), m(part.center ?? 0), 0, m(part.centerZ ?? 0), body);
+        buildBoard(group, part, body);
         break;
       case 'g-profile': {
-        const profile = new T.Mesh(gProfileGeometry, standard('#c4c8cc', 0.34, 0.72));
+        const profile = new T.Mesh(gProfileGeometry, standard(part.color, 0.34, 0.72));
         profile.scale.x = m(part.length);
+        if (part.inverted) profile.rotation.z = Math.PI;
         profile.castShadow = profile.receiveShadow = true;
         group.add(profile);
         break;
@@ -233,11 +280,7 @@ function buildCabinet(root, item, template, body) {
           standard(['#b58c62', '#dbcfb4', '#a99b7d', '#e0d7bc'][part.index]));
         break;
       default:
-        if (part.size) {
-          const material = partMaterials[part.material] ?? casework;
-          if (part.cutout) cutoutPanel(group, part.size, part.cutout, material);
-          else box(group, ...part.size.map(m), 0, 0, 0, material);
-        }
+        if (part.size) buildBoard(group, part, partMaterials[part.material] ?? casework);
     }
     if (part.id === 'bottom' && (item.type === 'wall' || item.type === 'shelf')) addUnderCabinetStrip(group, part);
   }
@@ -248,14 +291,13 @@ export function buildModel(item) {
   group.userData.itemId = item.id;
   const model = catalogById[item.type];
   const w = m(item.width), h = m(item.height), d = m(item.depth);
-  const finish = finishById[item.finish];
-  const body = finish.kind === 'wood' ? wood(finish.id) : standard(finish.color, 0.59);
-  if (finish.kind === 'paint') body.userData.renderSurface = 'satin';
+  const body = finishMaterial(item.finish);
   const gap = standard('#2a2b23');
   const metal = standard('#9b9990', 0.31, 0.58);
   const black = standard('#262823', 0.34);
   if (model.panelCutAxes) {
-    const material = model.granite ? countertopMaterial(item.granite ?? model.granite) : wood('plywood');
+    const exterior = item.cabinetOptions?.externalFinish;
+    const material = model.granite ? countertopMaterial(item.granite ?? model.granite) : exterior ? finishMaterial(exterior) : wood('plywood');
     box(group, w, h, d, 0, h / 2, 0, material);
   } else if (item.type === 'stool') {
     const seat = radial(group, w * 0.49, w * 0.46, 0.065, 0, h - 0.035, 0, body);
@@ -642,17 +684,20 @@ function landscapeTexture() {
 }
 
 export function disposeModel(group) {
+  const sharedGeometry = new Set([unitBox, roundedBox, gProfileGeometry, ...finishedBoxes.values()]);
   const sharedMaterials = new Set(materials.values()), sharedTextures = new Set(textures.values());
   const disposed = new Set();
   group.traverse(object => {
-    if (object.geometry && object.geometry !== unitBox && object.geometry !== roundedBox && object.geometry !== gProfileGeometry) {
+    if (object.geometry && !sharedGeometry.has(object.geometry)) {
       object.geometry.dispose();
     }
-    const material = object.material;
-    if (material?.map && !sharedMaterials.has(material) && !disposed.has(material)) {
-      if (!sharedTextures.has(material.map)) material.map.dispose();
-      material.dispose();
-      disposed.add(material);
+    const surfaces = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of surfaces) {
+      if (material?.map && !sharedMaterials.has(material) && !disposed.has(material)) {
+        if (!sharedTextures.has(material.map)) material.map.dispose();
+        material.dispose();
+        disposed.add(material);
+      }
     }
   });
 }

@@ -88,7 +88,6 @@ export function bindViewportInteractions(viewport, props) {
 
   function redraw(target) {
     if (viewport.selectedModel === target) viewport.syncSelection(target);
-    renderer.shadowMap.needsUpdate = true;
     invalidate();
   }
 

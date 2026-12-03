@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PerspectiveCamera, Quaternion, Ray, Vector3 } from 'three';
+import { BoxGeometry, Group, LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Ray, Raycaster, Vector3 } from 'three';
 import { defaultRoom } from '../src/design.js';
+import { addModelEdges } from '../src/viewport-edges.js';
 import { axisProjection, dragCoordinate, modelEuler, normalizeRotation, perspectiveDirection, perspectiveFitDistance, rotateOnAxis, wallIsVisible } from '../src/viewport-math.js';
 
 test('a perspective fit keeps all room corners in the frame at narrow and wide aspect ratios', () => {
@@ -84,5 +85,32 @@ test('continuous X rotation keeps tracking the angle past 90 degrees', () => {
     assert.equal(rotation.rotation, 0);
     assert.equal(rotation.rotationZ, 0);
     previous = modelEuler(rotation);
+  }
+});
+test('wireframe overlays follow their cabinet part and do not take pointer hits', () => {
+  const model = new Group();
+  const part = new Group();
+  const geometry = new BoxGeometry();
+  const material = new MeshBasicMaterial();
+  const lines = new LineBasicMaterial();
+  const mesh = new Mesh(geometry, material);
+  part.position.x = 1;
+  mesh.position.x = 0.3;
+  part.add(mesh);
+  model.add(part);
+  const [overlay] = addModelEdges(model, lines);
+  try {
+    assert.equal(overlay.parent, part);
+    assert.equal(overlay.geometry.getAttribute('position').count, 24);
+    model.updateMatrixWorld(true);
+    const ray = new Raycaster(new Vector3(1.3, 0, 2), new Vector3(0, 0, -1));
+    const hits = ray.intersectObject(model, true);
+    assert.ok(hits.length > 0 && hits.every(hit => hit.object === mesh));
+    assert.equal(ray.intersectObject(overlay).length, 0);
+  } finally {
+    overlay.geometry.dispose();
+    geometry.dispose();
+    material.dispose();
+    lines.dispose();
   }
 });
