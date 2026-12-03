@@ -38,7 +38,7 @@ export function bindViewportInteractions(viewport, props) {
     if (props.current.roomSetup) return null;
     const hit = raycaster.intersectObject(items, true)[0];
     if (!hit) return null;
-    const walls = [...viewport.walls.filter(wall => wall.visible), ...viewport.partitions];
+    const walls = [...viewport.walls.filter(wall => wall.visible), ...viewport.partitions, ...viewport.pillars];
     const wallHit = raycaster.intersectObjects(walls, true)[0];
     if (wallHit && wallHit.distance < hit.distance) return null;
     let model = hit.object;

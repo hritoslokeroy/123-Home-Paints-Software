@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpRight, FolderOpen, Plus, Search } from 'lucide-react';
 import { finishById } from './design.js';
-import { beamFootprint, roomStructure } from './room-structure.js';
+import { beamFootprint, fittedWindow, perimeterWalls, roomStructure, roomWindows } from './room-structure.js';
 import { floorMaterials } from './surface-options.js';
 
 function ProjectPlan({ project }) {
   const canvas = useRef(null);
   useEffect(() => {
     const { room, items } = project;
-    const { floor, ceiling, beams, partitions, perimeter, wallThickness } = roomStructure(room);
+    const { floor, ceiling, beams, partitions, pillars = [], perimeter, wallThickness } = roomStructure(room);
+    const windows = roomWindows(room, project.staged);
     const { width, depth } = room;
     const ctx = canvas.current.getContext('2d');
     if (!ctx) return;
@@ -51,7 +52,20 @@ function ProjectPlan({ project }) {
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
+      if (windows[id]) {
+        const { offset, width } = fittedWindow(room, id, windows[id]);
+        const start = offset - width / 2, end = offset + width / 2;
+        const sideWall = perimeterWalls[id].axis === 'x';
+        ctx.strokeStyle = '#7aa7b7';
+        ctx.beginPath();
+        ctx.moveTo(sideWall ? x1 : start, sideWall ? start : y1);
+        ctx.lineTo(sideWall ? x1 : end, sideWall ? end : y1);
+        ctx.stroke();
+        ctx.strokeStyle = '#797469';
+      }
     }
+    ctx.fillStyle = '#797469';
+    for (const pillar of pillars) ctx.fillRect(pillar.x - pillar.width / 2, pillar.z - pillar.depth / 2, pillar.width, pillar.depth);
     for (const wall of partitions) {
       ctx.save();
       ctx.translate(wall.x, wall.z);

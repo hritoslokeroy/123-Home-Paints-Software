@@ -16,6 +16,10 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 
 Every project opens in **Room setup**. Start with an editable rectangular room. Set its dimensions, choose which perimeter walls to keep, and add interior walls if needed. Enable the floor and ceiling and use **Add beam** to set a beam's direction, width, drop, and offset. Check your layout in **2D** or **3D**, then choose **Kitchen & Furniture** to add cabinets and other models. Use **Room setup** from the design workspace to edit the room again.
 
+With **Move room elements** active in **2D** or **3D**, drag a perimeter wall to resize the room from that side. Interior walls and pillars move across the floor. Ceiling beams slide across the room while continuing to span it. Use **Add pillar** for a full-height rectangular pillar with editable width and depth. Drag empty space to pan in 2D or orbit in 3D. **Snap** moves in 50 mm steps. Hold **Shift** for 1 mm steps, or press **Esc** to cancel a drag.
+
+In **Windows**, pick an enabled perimeter wall and choose **Picture window**, **Sliding window**, or **Casement window**. Each perimeter wall has a window slot. Set the window width, height, sill height, and offset from the wall center. Windows show in the floor plan and admit daylight in renders.
+
 Projects save automatically on the computer. Use the download icon on a project card to export a `.123hv` file, or choose **Open project file** to import one. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
 
 ## Design, render, and export

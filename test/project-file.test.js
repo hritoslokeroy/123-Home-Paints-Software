@@ -73,3 +73,16 @@ test('a project file keeps client details and room geometry alongside cabinets',
   project.room.structure.beams[0].axis = 'y';
   assert.throws(() => parseProjectFile(serializeProject(project)), /invalid room structure/);
 });
+
+test('a project file preserves pillars and window templates on their walls', () => {
+  const project = sampleProject();
+  project.room.structure = { ...roomStructure(project.room),
+    pillars: [{ id: 'pillar-1', width: 350, depth: 480, x: 700, z: -800 }],
+    windows: { left: { template: 'casement', width: 1200, height: 1000, sill: 1050, offset: -450 } },
+  };
+  const serialized = serializeProject(project);
+  assert.equal(JSON.parse(serialized).version, 5);
+  assert.deepEqual(parseProjectFile(serialized), project);
+  project.room.structure.windows.left.template = 'invalid';
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid room structure/);
+});

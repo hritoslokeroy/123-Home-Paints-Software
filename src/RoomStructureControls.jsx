@@ -1,37 +1,50 @@
-import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { FinishSelect, NumberField } from './EditorFields.jsx';
-import { beamFootprint, beamOffsetLimit, perimeterWallNames, roomStructure, structureLimits } from './room-structure.js';
+import { beamFootprint, beamOffsetLimit, perimeterWalls, roomPositionLimit, roomStructure, structureLimits } from './room-structure.js';
 
 const beamDirections = { x: { name: 'Along room width' }, z: { name: 'Along room depth' } };
 
-export function RoomStructureControls({ room, updateRoom }) {
+export function RoomStructureControls({ room, updateRoom, selection, onSelect }) {
   const structure = roomStructure(room);
-  const [wallId, setWallId] = useState(null);
-  const [beamId, setBeamId] = useState(null);
-  const wall = structure.partitions.find(entry => entry.id === wallId) ?? structure.partitions.at(-1);
-  const beam = structure.beams.find(entry => entry.id === beamId) ?? structure.beams.at(-1);
+  const pillars = structure.pillars ?? [];
+  const select = (kind, id) => onSelect({ kind, id });
+  const selected = (list, kind) => list.find(entry => selection?.kind === kind && entry.id === selection.id) ?? list.at(-1);
+  const wall = selected(structure.partitions, 'partitions');
+  const beam = selected(structure.beams, 'beams');
+  const pillar = selected(pillars, 'pillars');
   const beamSpan = beam && beamFootprint(room, beam);
   const offsetLimit = beam && beamOffsetLimit(room, beam);
   const update = changes => updateRoom({ structure: { ...structure, ...changes } });
   const updateEntry = (list, id, changes) => update({
     [list]: structure[list].map(entry => entry.id === id ? { ...entry, ...changes } : entry),
   });
-  const remove = (list, id) => update({ [list]: structure[list].filter(entry => entry.id !== id) });
+  function remove(list, id) {
+    update({ [list]: structure[list].filter(entry => entry.id !== id) });
+    if (selection?.kind === list && selection.id === id) onSelect(null);
+  }
 
   function addWall() {
     const id = crypto.randomUUID();
     const length = Math.round(room.width * 0.36);
     const z = Math.min(Math.round(room.depth / 2 - 300), structure.partitions.length * 300);
     update({ partitions: [...structure.partitions, { id, length, thickness: structure.wallThickness, x: 0, z, angle: 0 }] });
-    setWallId(id);
+    select('partitions', id);
   }
 
   function addBeam() {
     const id = crypto.randomUUID();
     const offset = Math.min(Math.round(room.depth / 2 - 300), structure.beams.length * 550);
     update({ ceiling: true, beams: [...structure.beams, { id, axis: 'x', width: 220, drop: 260, offset }] });
-    setBeamId(id);
+    select('beams', id);
+  }
+
+  function addPillar() {
+    const id = crypto.randomUUID();
+    const width = 350, depth = 350;
+    const x = Math.min(roomPositionLimit(room, 'x', width), Math.round(room.width * 0.21) + pillars.length * 400);
+    const z = Math.round(room.depth * 0.22);
+    update({ pillars: [...pillars, { id, width, depth, x, z }] });
+    select('pillars', id);
   }
 
   function editWall(field, value) {
@@ -44,13 +57,21 @@ export function RoomStructureControls({ room, updateRoom }) {
     updateEntry('beams', beam.id, { ...updated, offset: updated.axis === 'x' ? span.z : span.x });
   }
 
+  function editPillar(field, value) {
+    const next = { ...pillar, [field]: value };
+    const xLimit = roomPositionLimit(room, 'x', next.width), zLimit = roomPositionLimit(room, 'z', next.depth);
+    const x = Math.max(-xLimit, Math.min(xLimit, next.x));
+    const z = Math.max(-zLimit, Math.min(zLimit, next.z));
+    updateEntry('pillars', pillar.id, { ...next, x, z });
+  }
+
   return <>
     <section className="inspect-section">
       <h3>Perimeter walls</h3>
       <div className="structure-checks">
-        {Object.entries(perimeterWallNames).map(([id, label]) => <label className="toggle-field" key={id}>
+        {Object.entries(perimeterWalls).map(([id, { name }]) => <label className={`toggle-field${selection?.kind === 'perimeter' && selection.id === id ? ' selected-structure' : ''}`} key={id}>
           <input type="checkbox" checked={structure.perimeter[id]}
-            onChange={event => update({ perimeter: { ...structure.perimeter, [id]: event.target.checked } })} /> {label}
+            onChange={event => update({ perimeter: { ...structure.perimeter, [id]: event.target.checked } })} /> {name}
         </label>)}
       </div>
       <div className="structure-number">
@@ -62,7 +83,7 @@ export function RoomStructureControls({ room, updateRoom }) {
       <h3>Interior walls <button className="button secondary structure-add" type="button" onClick={addWall}><Plus size={14} /> Add wall</button></h3>
       {wall && <>
         <label className="surface-field"><span>Interior wall</span>
-          <select className="select-input" aria-label="Interior wall" value={wall.id} onChange={event => setWallId(event.target.value)}>
+          <select className="select-input" aria-label="Interior wall" value={wall.id} onChange={event => select('partitions', event.target.value)}>
             {structure.partitions.map((entry, index) => <option key={entry.id} value={entry.id}>Wall {index + 1}</option>)}
           </select>
         </label>
@@ -77,6 +98,25 @@ export function RoomStructureControls({ room, updateRoom }) {
       </>}
     </section>
     <section className="inspect-section">
+      <h3>Pillars <button className="button secondary structure-add" type="button" onClick={addPillar}><Plus size={14} /> Add pillar</button></h3>
+      {pillar && <>
+        <label className="surface-field"><span>Pillar</span>
+          <select className="select-input" aria-label="Pillar" value={pillar.id} onChange={event => select('pillars', event.target.value)}>
+            {pillars.map((entry, index) => <option key={entry.id} value={entry.id}>Pillar {index + 1}</option>)}
+          </select>
+        </label>
+        <div className="dimension-grid placement" key={pillar.id}>
+          <NumberField label="Pillar width" value={pillar.width} min={structureLimits.pillarSpan[0]} max={structureLimits.pillarSpan[1]} onChange={value => editPillar('width', value)} />
+          <NumberField label="Pillar depth" value={pillar.depth} min={structureLimits.pillarSpan[0]} max={structureLimits.pillarSpan[1]} onChange={value => editPillar('depth', value)} />
+          {[['x', 'X', pillar.width], ['z', 'Z', pillar.depth]].map(([axis, label, size]) => {
+            const limit = roomPositionLimit(room, axis, size);
+            return <NumberField key={axis} label={`Pillar ${label} position`} value={pillar[axis]} min={-limit} max={limit} onChange={value => editPillar(axis, value)} />;
+          })}
+        </div>
+        <button className="button secondary structure-remove" type="button" onClick={() => remove('pillars', pillar.id)}><Trash2 size={14} /> Remove pillar</button>
+      </>}
+    </section>
+    <section className="inspect-section">
       <h3>Floor and ceiling</h3>
       <div className="structure-checks">
         <label className="toggle-field"><input type="checkbox" checked={structure.floor} onChange={event => update({ floor: event.target.checked })} /> Floor</label>
@@ -87,7 +127,7 @@ export function RoomStructureControls({ room, updateRoom }) {
       <h3>Ceiling beams <button className="button secondary structure-add" type="button" onClick={addBeam}><Plus size={14} /> Add beam</button></h3>
       {beam && <>
         <label className="surface-field"><span>Ceiling beam</span>
-          <select className="select-input" aria-label="Ceiling beam" value={beam.id} onChange={event => setBeamId(event.target.value)}>
+          <select className="select-input" aria-label="Ceiling beam" value={beam.id} onChange={event => select('beams', event.target.value)}>
             {structure.beams.map((entry, index) => <option key={entry.id} value={entry.id}>Beam {index + 1}</option>)}
           </select>
         </label>

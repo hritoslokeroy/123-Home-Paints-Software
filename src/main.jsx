@@ -13,7 +13,9 @@ import { createThumbnails, Viewport } from './Viewport';
 import { ColorField, FinishSelect, NumberField } from './EditorFields';
 import { Projects } from './Projects';
 import { RoomStructureControls } from './RoomStructureControls';
+import { RoomWindowControls } from './RoomWindowControls';
 import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
+import { resizeFromWall, roomDimensionLimits } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
@@ -36,8 +38,9 @@ const outputTypes = {
 const categories = ['All', 'Base', 'Wall', 'Tall', 'Appliances', 'Furniture'];
 const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
 const workspaceTabs = [['Design', 'Kitchen & Furniture', Box], ['Renders', 'Renders', Image], ['Cut list', 'Cut list', ClipboardList]];
-const roomTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
-const designTools = [['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ...roomTools];
+const navigationTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
+const roomTools = [['structure', Move, 'Move room elements (M)'], ...navigationTools];
+const designTools = [['select', MousePointer2, 'Select (V)'], ['move', Move, 'Move (M)'], ['rotate', RotateCw, 'Rotate model'], ...navigationTools];
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
 function loadProjects() {
@@ -192,18 +195,19 @@ function RoomDimensions({ room, updateRoom }) {
     <section className="inspect-section">
       <h3>Room dimensions <span>mm</span></h3>
       <div className="dimension-grid">{sizeFields.map(([field, label]) =>
-        <NumberField key={field} label={label} value={room[field]} min={field === 'height' ? 1800 : 2200}
-          max={field === 'height' ? 5000 : 12000} onChange={value => updateRoom({ [field]: value })} />)}</div>
+        <NumberField key={field} label={label} value={room[field]} min={roomDimensionLimits[field][0]}
+          max={roomDimensionLimits[field][1]} onChange={value => updateRoom({ [field]: value })} />)}</div>
     </section>
   </>;
 }
 
-function RoomSetup({ project, updateRoom }) {
+function RoomSetup({ project, updateRoom, selection, onSelect }) {
   return <aside className="inspector panel room-setup-panel">
     <div className="panel-heading"><div className="panel-title"><Layers3 size={19} /><h2>Room setup</h2></div></div>
     <div className="inspect-scroll">
       <RoomDimensions room={project.room} updateRoom={updateRoom} />
-      <RoomStructureControls key={project.id} room={project.room} updateRoom={updateRoom} />
+      <RoomStructureControls room={project.room} updateRoom={updateRoom} selection={selection} onSelect={onSelect} />
+      <RoomWindowControls key={project.id} room={project.room} staged={project.staged} updateRoom={updateRoom} selection={selection} onSelect={onSelect} />
       <RoomFinishes room={project.room} staged={project.staged} updateRoom={updateRoom} />
     </div>
   </aside>;
@@ -300,6 +304,7 @@ function App() {
   projectRef.current = project;
   const [selected, setSelected] = useState(project.items.find(item => item.type === 'island')?.id ?? null);
   const [partEdit, setPartEdit] = useState(null);
+  const [roomSelection, setRoomSelection] = useState(null);
   const [inspectorMode, setInspectorMode] = useState('Object');
   const [view, setView] = useState('3D');
   const [tool, setTool] = useState('select');
@@ -543,6 +548,23 @@ function App() {
     updateProject({ ...current, room: { ...current.room, ...changes } });
   }
 
+  function moveRoomElement({ kind, id }, changes) {
+    const current = projectRef.current;
+    if (kind === 'perimeter') {
+      updateProject(resizeFromWall(current, changes));
+      return;
+    }
+    const structure = current.room.structure;
+    const list = structure?.[kind];
+    if (!list?.some(element => element.id === id)) return;
+    updateRoom({ structure: { ...structure, [kind]: list.map(element => element.id === id ? { ...element, ...changes } : element) } });
+  }
+
+  function selectRoomElement(selection) {
+    setRoomSelection(selection);
+    if (selection) setTool('structure');
+  }
+
   function duplicate() {
     const current = projectRef.current;
     const original = current.items.find(entry => entry.id === selected);
@@ -579,9 +601,10 @@ function App() {
     setHistory({ past: [], future: [] });
     setSelected(entry.items.find(entry => entry.type === 'island')?.id ?? null);
     setPartEdit(null);
+    setRoomSelection(null);
     setInspectorMode('Object');
     setView('3D');
-    setTool('orbit');
+    setTool('structure');
     setCutFilter('all');
     setSection('Room');
     setDialog(null);
@@ -590,7 +613,7 @@ function App() {
 
   function showRoomSetup() {
     setPartEdit(null);
-    setTool(view === '3D' ? 'orbit' : 'pan');
+    setTool('structure');
     setSection('Room');
   }
 
@@ -669,8 +692,13 @@ function App() {
       if (command && key === 'y') { event.preventDefault(); redo(); return; }
       if (roomSetup && !command && !event.altKey) {
         if (key === 'f') viewport.current?.reset();
+        if (key === 'm') chooseTool('structure');
         if (key === 'h') chooseTool('pan');
         if (key === 'r' && view === '3D') chooseTool('orbit');
+        if (key === 'escape') {
+          viewport.current?.cancelInteraction();
+          setRoomSelection(null);
+        }
       }
       if (section !== 'Design' || event.altKey) return;
       if (command && key === 'c' && !event.shiftKey && item && !editingParts && window.getSelection()?.isCollapsed !== false) {
@@ -735,8 +763,13 @@ function App() {
         {kitchen && <Catalog onAdd={add} thumbnails={thumbnails} />}
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
-            view={view} tool={tool} snap={snap} roomSetup={roomSetup} onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
-          <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div><IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} /></div>
+            view={view} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={setRoomSelection} onRoomTransform={moveRoomElement}
+            onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
+          <div className="viewport-top">
+            <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
+            {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag a wall, beam, or pillar</div>}
+            <IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} />
+          </div>
           <div className="tool-dock" aria-label="Viewport tools">
             {(roomSetup ? roomTools : designTools).map(([value, Icon, label]) => <IconButton key={value} icon={Icon} label={label} className={tool === value ? 'active' : ''} aria-pressed={tool === value} disabled={(view === '2D' && value === 'orbit') || (editingParts && value === 'rotate')} onClick={() => chooseTool(value)} />)}
           </div>
@@ -744,13 +777,13 @@ function App() {
           <div className="viewport-bottom">
             <div className="view-modes" aria-label="View mode">{['2D', '3D'].map(value => <button key={value} className={view === value ? 'active' : ''} aria-pressed={view === value} onClick={() => {
               setView(value);
-              if (roomSetup) setTool(value === '3D' ? 'orbit' : 'pan');
+              if (roomSetup) setTool('structure');
               else if (value === '2D' && tool === 'orbit') setTool('select');
             }}>{value === '2D' ? <Layers3 size={15} /> : <Box size={15} />}{value}</button>)}</div>
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
+        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} selection={roomSelection} onSelect={selectRoomElement} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
           editing: editingParts, components, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
         }} />}
@@ -783,7 +816,7 @@ function App() {
     </main>
     <footer className="status-bar">
       <div><span className="status-mark"></span>{kitchen && <>{project.items.length} objects <span className="status-divider"></span></>}{project.room.width} × {project.room.depth} mm</div>
-      <div>{kitchen && <><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span></>}<Ruler size={14} /> Millimeters</div>
+      <div><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span><Ruler size={14} /> Millimeters</div>
     </footer>
     </>}
     {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}

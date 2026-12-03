@@ -1,6 +1,6 @@
 import { catalogById, finishById } from './design.js';
 import { partOffsetLimit } from './cabinet-parts.js';
-import { perimeterWallNames, structureLimits } from './room-structure.js';
+import { minimumWindowSize, perimeterWalls, roomDimensionLimits, structureLimits, windowMargin, windowTemplates } from './room-structure.js';
 import { countertopMaterials, countertopOverhangLimit, floorMaterials, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
 const format = '123-home-visualizer';
@@ -8,6 +8,7 @@ const originalVersion = 1;
 const cabinetPartsVersion = 2;
 const finishesVersion = 3;
 const roomSetupVersion = 4;
+const openingsVersion = 5;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -29,7 +30,9 @@ export function serializeProject(project) {
     || project.items.some(item => item.countertop !== undefined || item.sink !== undefined
       || item.rotationX !== undefined || item.rotationZ !== undefined);
   const hasRoomSetup = project.clientName !== undefined || room.structure !== undefined;
-  const version = hasRoomSetup ? roomSetupVersion : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
+  const hasNewStructure = room.structure?.pillars !== undefined || room.structure?.windows !== undefined;
+  const version = hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
+    : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
 
@@ -67,7 +70,7 @@ function readRoomStructure(structure) {
     || typeof structure.ceiling !== 'boolean' || !between(structure.wallThickness, ...structureLimits.thickness)
     || !Array.isArray(structure.partitions) || !Array.isArray(structure.beams)) throw invalid();
   const perimeter = {};
-  for (const side of Object.keys(perimeterWallNames)) {
+  for (const side of Object.keys(perimeterWalls)) {
     if (typeof structure.perimeter[side] !== 'boolean') throw invalid();
     perimeter[side] = structure.perimeter[side];
   }
@@ -91,7 +94,29 @@ function readRoomStructure(structure) {
       || !between(drop, ...structureLimits.beamDrop) || !between(offset, ...structureLimits.position)) throw invalid();
     return { id, axis, width, drop, offset };
   });
-  return { perimeter, wallThickness: structure.wallThickness, floor: structure.floor, ceiling: structure.ceiling, partitions, beams };
+  const result = { perimeter, wallThickness: structure.wallThickness, floor: structure.floor, ceiling: structure.ceiling, partitions, beams };
+  if (structure.pillars !== undefined) {
+    if (!Array.isArray(structure.pillars)) throw invalid();
+    result.pillars = structure.pillars.map(entry => {
+      readId(entry);
+      const { id, width, depth, x, z } = entry;
+      if (!between(width, ...structureLimits.pillarSpan) || !between(depth, ...structureLimits.pillarSpan)
+        || !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position)) throw invalid();
+      return { id, width, depth, x, z };
+    });
+  }
+  if (structure.windows !== undefined) {
+    if (!isRecord(structure.windows)) throw invalid();
+    result.windows = Object.fromEntries(Object.entries(structure.windows).map(([side, window]) => {
+      if (!isOption(perimeterWalls, side) || !isRecord(window)) throw invalid();
+      const { template, width, height, sill, offset } = window;
+      if (!isOption(windowTemplates, template) || !between(width, minimumWindowSize, roomDimensionLimits.width[1] - 2 * windowMargin)
+        || !between(height, minimumWindowSize, roomDimensionLimits.height[1] - 2 * windowMargin)
+        || !between(sill, windowMargin, roomDimensionLimits.height[1]) || !between(offset, ...structureLimits.position)) throw invalid();
+      return [side, { template, width, height, sill, offset }];
+    }));
+  }
+  return result;
 }
 
 function readPartEdits(edits) {
@@ -120,7 +145,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
@@ -133,8 +158,8 @@ export function parseProjectFile(text) {
   }
 
   const { room } = project;
-  if (!isRecord(room) || !between(room.width, 2200, 12000) || !between(room.depth, 2200, 12000) ||
-      !between(room.height, 1800, 5000) || !isOption(floorMaterials, room.flooring)) {
+  if (!isRecord(room) || !between(room.width, ...roomDimensionLimits.width) || !between(room.depth, ...roomDimensionLimits.depth) ||
+      !between(room.height, ...roomDimensionLimits.height) || !isOption(floorMaterials, room.flooring)) {
     throw new Error('The project contains invalid room dimensions or flooring.');
   }
 
@@ -144,7 +169,7 @@ export function parseProjectFile(text) {
     const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
     if (!isId(id) || ids.has(id) || !isName(name) || typeof type !== 'string' || !Object.hasOwn(catalogById, type) ||
         typeof finish !== 'string' || !Object.hasOwn(finishById, finish) || !between(width, 150, 5000) || !between(height, 160, 3500) ||
-        !between(depth, 150, 5000) || !between(x, -6000, 6000) || !between(z, -6000, 6000) ||
+        !between(depth, 150, 5000) || !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
         !between(elevation, 0, 5000) || !between(rotation, 0, 359) || !between(thickness, 9, 30) ||
         (decorated !== undefined && typeof decorated !== 'boolean')) {
       throw new Error('The project contains an invalid model, dimension, or finish.');

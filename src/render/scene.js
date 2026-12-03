@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { buildModel, buildRoom, disposeModel, renderGeometry, roomWindow } from '../models.js';
+import { buildModel, buildRoom, disposeModel, renderGeometry } from '../models.js';
 import { insideRoom, wallIsVisible } from '../viewport-math.js';
 import { addArchitecturalFixtures, areaLight, litSurface, underCabinetLights } from './fixtures.js';
 import { surfaceDetails } from './materials.js';
@@ -17,7 +17,7 @@ async function gardenTexture() {
   return texture;
 }
 
-function sceneLighting(room, opening, inside, evening, architectural) {
+function sceneLighting(room, windowViews, inside, evening, architectural) {
   const w = room.width / 1000, d = room.depth / 1000, h = room.height / 1000;
   const down = [0, -1, 0];
   const mainHeight = inside ? h - (architectural ? 0.17 : 0.12) : h + 0.65;
@@ -27,9 +27,12 @@ function sceneLighting(room, opening, inside, evening, architectural) {
     areaLight([-w * 0.20, mainHeight - 0.08, -d * 0.22], [w * 0.24, 0, 0], [0, 0, d * 0.19], down,
       evening ? [0.47, 0.56, 0.82] : [1.08, 1.25, 1.58]),
   ];
-  if (opening) {
-    const window = areaLight([opening.x, opening.y, opening.z + 0.007], [opening.width * 0.47, 0, 0],
-      [0, opening.height * 0.47, 0], [0, 0, 1], evening ? [0.75, 0.94, 1.5] : [7.4, 7.9, 8.7]);
+  for (const { parent: frame, userData: { opening } } of windowViews) {
+    const normal = frame.getWorldDirection(new T.Vector3());
+    const center = frame.getWorldPosition(new T.Vector3()).addScaledVector(normal, 0.007);
+    const across = new T.Vector3(normal.z, 0, -normal.x).multiplyScalar(opening.width * 0.47);
+    const window = areaLight(center.toArray(), across.toArray(), [0, opening.height * 0.47, 0], normal.toArray(),
+      evening ? [0.75, 0.94, 1.5] : [7.4, 7.9, 8.7]);
     lights.push({ ...window, paired: true });
   }
   return {
@@ -144,9 +147,9 @@ export async function buildRenderScene(project, camera, lighting) {
     if (inside) ceiling.material = ceiling.material.clone();
   }
   try {
-    const windowView = shell.getObjectByName('window-view');
-    if (windowView?.parent.visible && !camera.plan) windowView.material.map = await gardenTexture();
-    const illumination = sceneLighting(room, roomWindow(room, staged), inside, evening, architectural);
+    const windowViews = shell.getObjectsByProperty('name', 'window-view');
+    if (!camera.plan && windowViews.some(view => view.parent.parent.visible)) windowViews[0].material.map = await gardenTexture();
+    const illumination = sceneLighting(room, windowViews, inside, evening, architectural);
     if (architectural) {
       const { lights, cove } = addArchitecturalFixtures(studio, project, inside, ceiling);
       illumination.lights.push(...lights);
