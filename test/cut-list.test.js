@@ -44,3 +44,14 @@ test('opening and moving parts keeps cut sizes, while deleting parts updates the
   assert.deepEqual([quantities['Drawer front'], quantities['Drawer box side'], quantities['Drawer bottom']], [2, 4, 2]);
   assert.equal(quantities['Side panel'], 1);
 });
+
+test('unequal SEMI drawer fronts export by size and material', () => {
+  const unit = makeItem('semi-three-drawer', { drawerRatios: [1, 1, 2] });
+  const parts = cutParts([unit]);
+  const fronts = parts.filter(part => part.part === 'Drawer front');
+  assert.deepEqual(fronts.map(part => [part.width, part.quantity, part.material]), [[208, 2, 'Smoked Walnut'], [417, 1, 'Smoked Walnut']]);
+  assert.equal(parts.find(part => part.part === 'Side panel').material, 'Warm Ivory');
+  assert.ok(parts.every(part => part.part !== 'Toe kick'));
+  const two = cutParts([makeItem('semi-two-drawer')]).filter(part => part.part === 'Drawer front');
+  assert.equal(two.reduce((sum, part) => sum + part.quantity, 0), 2);
+});

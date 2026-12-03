@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sampleProject } from '../src/design.js';
+import { makeItem, sampleProject } from '../src/design.js';
 import { parseProjectFile, serializeProject } from '../src/project-file.js';
 import { roomStructure } from '../src/room-structure.js';
 
@@ -85,4 +85,15 @@ test('a project file preserves pillars and window templates on their walls', () 
   assert.deepEqual(parseProjectFile(serialized), project);
   project.room.structure.windows.left.template = 'invalid';
   assert.throws(() => parseProjectFile(serializeProject(project)), /invalid room structure/);
+});
+
+test('SEMI cabinet exports keep shallow frames, handed doors, and drawer proportions', () => {
+  const project = sampleProject();
+  project.items.push(makeItem('semi-single-frame', { hingeSide: 'right', open: true }));
+  project.items.push(makeItem('semi-two-drawer', { drawerRatios: [2, 3] }));
+  const file = serializeProject(project);
+  assert.equal(JSON.parse(file).version, 6);
+  assert.deepEqual(parseProjectFile(file), project);
+  project.items.at(-1).drawerRatios = [1, 0];
+  assert.throws(() => parseProjectFile(serializeProject(project)), /invalid drawer proportions/);
 });

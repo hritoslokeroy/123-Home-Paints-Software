@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
-import { cabinetParts, hasCabinetParts, partOffset, partOffsetLimit } from './cabinet-parts';
+import { cabinetParts, drawerRatioLimit, hasCabinetParts, partOffset, partOffsetLimit } from './cabinet-parts';
 import { catalog, catalogById, cutCsv, cutParts, emptyProject, finishById, finishes, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { ColorField, FinishSelect, NumberField } from './EditorFields';
@@ -15,7 +15,7 @@ import { Projects } from './Projects';
 import { RoomStructureControls } from './RoomStructureControls';
 import { RoomWindowControls } from './RoomWindowControls';
 import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
-import { resizeFromWall, roomDimensionLimits } from './room-structure';
+import { fittedWindow, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
@@ -77,18 +77,24 @@ function downloadOutput(kind, basename, content) {
 
 function Catalog({ onAdd, thumbnails }) {
   const [category, setCategory] = useState('All');
+  const [baseSection, setBaseSection] = useState('SEMI');
   const [query, setQuery] = useState('');
-  const filtered = catalog.filter(item => (category === 'All' || item.category === category) && item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const search = query.trim().toLowerCase();
+  const filtered = catalog.filter(item => (category === 'All' || item.category === category)
+    && (category !== 'Base' || (item.baseSection ?? 'FULL') === baseSection) && item.name.toLowerCase().includes(search));
   return <aside className="catalog panel">
     <div className="panel-heading"><div className="panel-title"><Layers3 size={18} /> <h2>Model library</h2></div></div>
     <div className="library-controls">
       <label className="search"><Search size={16} /><input aria-label="Search models" placeholder="Search models…" value={query} onChange={event => setQuery(event.target.value)} />{query && <IconButton icon={X} label="Clear search" size={14} onClick={() => setQuery('')} />}</label>
-      <div className="categories" aria-label="Model categories">{categories.map(label => <button key={label} className={category === label ? 'active' : ''} aria-pressed={category === label} onClick={() => setCategory(label)}>{label}</button>)}</div>
+      <div className="categories" aria-label="Model categories">{categories.map(label => <button key={label} className={category === label ? 'active' : ''} aria-pressed={category === label} onClick={() => setCategory(label)}>{label === 'Base' ? 'Base cabinets' : label}</button>)}</div>
+      {category === 'Base' && <div className="base-sections" role="group" aria-label="Base cabinet sections">
+        {['SEMI', 'FULL'].map(section => <button type="button" key={section} aria-pressed={baseSection === section} onClick={() => setBaseSection(section)}>{section}</button>)}
+      </div>}
     </div>
     <div className="catalog-scroll">
-      <div className="catalog-label"><span>{category === 'All' ? 'All models' : category}</span><span>{filtered.length} models</span></div>
+      <div className="catalog-label"><span>{category === 'All' ? 'All models' : category === 'Base' ? 'Base cabinets' : category}</span><span>{filtered.length} models</span></div>
       <div className="model-grid">
-        {filtered.map(item => <button key={item.id} className="model-card" onClick={() => onAdd(item.id)} aria-label={`Add ${item.name}`}>
+        {filtered.map(item => <button key={item.id} className={`model-card${item.baseSection === 'SEMI' ? ' semi-model' : ''}`} onClick={() => onAdd(item.id)} aria-label={`Add ${item.name}`}>
           <span className="model-image">{thumbnails[item.id] ? <img src={thumbnails[item.id]} alt="" /> : <Box size={29} strokeWidth={1} />}<span className="model-add"><Plus size={13} /></span></span>
           <span className="model-name">{item.name}</span>
           <span className="model-size">{item.size[0]} × {item.size[2]} mm</span>
@@ -215,7 +221,9 @@ function RoomSetup({ project, updateRoom, selection, onSelect }) {
 
 function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
-  const focusLabel = hasCabinetParts(catalogById[item?.type]) ? 'Focus cabinet' : 'Focus selected object';
+  const template = catalogById[item?.type];
+  const ratios = item?.drawerRatios ?? template?.drawerRatios;
+  const focusLabel = hasCabinetParts(template) ? 'Focus cabinet' : 'Focus selected object';
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
     <div className="inspect-tabs">
@@ -225,11 +233,11 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
       {mode === 'Object' && item && <>
         <div className="selected-object">
           <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
-          <div><strong>{item.name}</strong><span>{catalogById[item.type].appliance ? 'Appliance' : catalogById[item.type].furniture ? 'Furniture' : 'Cabinet module'}</span></div>
+          <div><strong>{item.name}</strong><span>{template.appliance ? 'Appliance' : template.furniture ? 'Furniture' : 'Cabinet module'}</span></div>
           <IconButton icon={Crosshair} label={focusLabel} title={focusLabel + ' (F)'} aria-keyshortcuts="F" size={15}
             onClick={focusSelection} className="selected-indicator" />
         </div>
-        {hasCabinetParts(catalogById[item.type]) && <div className="cabinet-actions">
+        {hasCabinetParts(template) && <div className="cabinet-actions">
           {(item.open || cabinet.components.some(part => part.openable)) && <button className="button secondary" type="button" aria-pressed={Boolean(item.open)} onClick={cabinet.toggleOpen}>
             {item.open ? <DoorClosed size={16} /> : <DoorOpen size={16} />}{item.open ? 'Close cabinet' : 'Open cabinet'}
           </button>}
@@ -237,14 +245,29 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
             <Layers3 size={15} /> {cabinet.editing ? 'Done editing' : 'Edit parts'}
           </button>
         </div>}
-        {canFitCountertop(catalogById[item.type]) && (!cabinet.editing || cabinet.selected?.id === 'countertop')
+        {canFitCountertop(template) && (!cabinet.editing || cabinet.selected?.id === 'countertop')
           && <CountertopControls item={item} components={cabinet.components} updateItem={updateItem} />}
         {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
           select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
           <section className="inspect-section">
             <h3>Dimensions <span>mm</span></h3>
-            <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]} min={field === 'height' ? (item.type === 'drawer' ? 450 : 220) : 180} max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
+            <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field} label={label} value={item[field]}
+              min={field === 'height' ? (template.minHeight ?? (item.type === 'drawer' ? 450 : 220)) : field === 'depth' ? (template.minDepth ?? 180) : 180}
+              max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
           </section>
+          {template.frameDoors === 1 && <section className="inspect-section">
+            <FinishSelect label="Door hinge" options={{ left: { name: 'Left' }, right: { name: 'Right' } }}
+              value={item.hingeSide ?? 'left'} onChange={hingeSide => updateItem(item.id, { hingeSide })} />
+          </section>}
+          {ratios && <section className="inspect-section">
+            <h3>Drawer front proportions</h3>
+            <div className="dimension-grid">
+              {ratios.map((ratio, index) => <NumberField key={index} label={`${index === 0 ? 'Top' : index === ratios.length - 1 ? 'Bottom' : 'Middle'} (${'XYZ'[index]})`}
+                value={ratio} min={1} max={drawerRatioLimit} unit="" onChange={value => updateItem(item.id, {
+                  drawerRatios: ratios.map((entry, position) => position === index ? value : entry),
+                })} />)}
+            </div>
+          </section>}
           <section className="inspect-section finish-section">
             <h3>Finish</h3>
             <p className="finish-name">{finishById[item.finish].name}</p>
@@ -261,7 +284,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
               {[['rotationX', 'X rotation'], ['rotation', 'Y rotation'], ['rotationZ', 'Z rotation']].map(([field, label]) =>
                 <NumberField key={field} label={label} value={item[field] ?? 0} unit="°" onChange={value => updateItem(item.id, { [field]: value })} />)}
             </div>
-            {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
+            {!template.appliance && !template.furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
           </section>
           <div className="inspect-actions"><button className="button secondary" title="Duplicate (Ctrl+C)" aria-keyshortcuts="Control+C Meta+C" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
         </>}
@@ -554,6 +577,14 @@ function App() {
       updateProject(resizeFromWall(current, changes));
       return;
     }
+    if (kind === 'windows') {
+      const { room, staged } = current;
+      const windows = roomWindows(room, staged);
+      if (!windows[id]) return;
+      const opening = fittedWindow(room, id, { ...windows[id], ...changes });
+      updateRoom({ structure: { ...roomStructure(room), windows: { ...windows, [id]: opening } } });
+      return;
+    }
     const structure = current.room.structure;
     const list = structure?.[kind];
     if (!list?.some(element => element.id === id)) return;
@@ -767,7 +798,7 @@ function App() {
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
-            {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag a wall, beam, or pillar</div>}
+            {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag a wall, window, beam, or pillar</div>}
             <IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} />
           </div>
           <div className="tool-dock" aria-label="Viewport tools">
@@ -807,7 +838,7 @@ function App() {
         <div className="cut-summary"><div><strong>{new Set(visibleParts.map(part => part.id)).size}</strong><span>Cabinet modules</span></div><div><strong>{visibleParts.reduce((sum, part) => sum + part.quantity, 0)}</strong><span>Cut pieces</span></div><div><strong>{new Set(visibleParts.map(part => part.material)).size}</strong><span>Materials</span></div></div>
         <div className="cut-table"><div className="cut-filters"><span>Panel schedule</span><select className="select-input" aria-label="Filter cut list by module" value={cutFilter} onChange={event => setCutFilter(event.target.value)}><option value="all">All modules</option>{project.items.filter(entry => parts.some(part => part.id === entry.id)).map((entry, index) => <option key={entry.id} value={entry.id}>{index + 1}. {entry.name}</option>)}</select></div>
           <div className="table-scroll"><table><thead><tr>{['Module', 'Part', 'Qty', 'Length (mm)', 'Width (mm)', 'Thickness (mm)', 'Material'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
-            {visibleParts.map(part => <tr key={`${part.id}:${part.part}`}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
+            {visibleParts.map(part => <tr key={JSON.stringify([part.id, part.part, part.length, part.width, part.thickness, part.material])}><td>{part.cabinet}</td><td>{part.part}</td><td>{part.quantity}</td><td>{part.length}</td><td>{part.width}</td><td>{part.thickness}</td><td>{part.material}</td></tr>)}
             {!visibleParts.length && <tr><td colSpan={7}>Add a cabinet in Kitchen &amp; Furniture to generate its panel dimensions.</td></tr>}
           </tbody></table></div>
         </div>

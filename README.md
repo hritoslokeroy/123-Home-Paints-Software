@@ -18,11 +18,13 @@ Every project opens in **Room setup**. Start with an editable rectangular room. 
 
 With **Move room elements** active in **2D** or **3D**, drag a perimeter wall to resize the room from that side. Interior walls and pillars move across the floor. Ceiling beams slide across the room while continuing to span it. Use **Add pillar** for a full-height rectangular pillar with editable width and depth. Drag empty space to pan in 2D or orbit in 3D. **Snap** moves in 50 mm steps. Hold **Shift** for 1 mm steps, or press **Esc** to cancel a drag.
 
-In **Windows**, pick an enabled perimeter wall and choose **Picture window**, **Sliding window**, or **Casement window**. Each perimeter wall has a window slot. Set the window width, height, sill height, and offset from the wall center. Windows show in the floor plan and admit daylight in renders.
+In **Windows**, pick an enabled perimeter wall and choose **Picture window**, **Sliding window**, or **Casement window**. Each perimeter wall has a window slot. Drag the window along its wall in **2D** or **3D**. In 3D, drag up or down to change its sill height. The wall opening and tiles move with it. You can also enter exact dimensions and placement in the panel. Windows show in the floor plan and admit daylight in renders.
 
 Projects save automatically on the computer. Use the download icon on a project card to export a `.123hv` file, or choose **Open project file** to import one. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
 
 ## Design, render, and export
+
+The **Base cabinets** library has **SEMI** and **FULL** sections. **SEMI** includes single- and double-door frames, a narrow pullout, and two- and three-drawer base units. Use **Door hinge** to set the opening side of the single-door frame, and **Drawer front proportions** to adjust the relative front heights of the drawer units. The pullout and drawer units sit directly on the floor. **FULL** contains the standard cabinets, sink cabinet, and island.
 
 1. Choose a model from the library or on the canvas. Press **F** to focus the viewport on the selected model and **Ctrl+C** to duplicate it. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
 2. Use **Rotate model** and drag the red **X**, green **Y**, or blue **Z** ring in 3D. The 2D floor plan shows the **Y** ring. Enter angles in the Inspector or press **Space** to turn 45° around Y. Snap sets the movement increment to 50 mm.

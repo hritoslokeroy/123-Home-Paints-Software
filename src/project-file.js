@@ -1,5 +1,5 @@
 import { catalogById, finishById } from './design.js';
-import { partOffsetLimit } from './cabinet-parts.js';
+import { drawerRatioLimit, partOffsetLimit } from './cabinet-parts.js';
 import { minimumWindowSize, perimeterWalls, roomDimensionLimits, structureLimits, windowMargin, windowTemplates } from './room-structure.js';
 import { countertopMaterials, countertopOverhangLimit, floorMaterials, wallTileLayouts, wallTileTextures } from './surface-options.js';
 
@@ -9,6 +9,7 @@ const cabinetPartsVersion = 2;
 const finishesVersion = 3;
 const roomSetupVersion = 4;
 const openingsVersion = 5;
+const semiBaseVersion = 6;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -31,7 +32,8 @@ export function serializeProject(project) {
       || item.rotationX !== undefined || item.rotationZ !== undefined);
   const hasRoomSetup = project.clientName !== undefined || room.structure !== undefined;
   const hasNewStructure = room.structure?.pillars !== undefined || room.structure?.windows !== undefined;
-  const version = hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
+  const hasSemiBase = project.items.some(item => catalogById[item.type]?.baseSection === 'SEMI');
+  const version = hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
 }
@@ -145,7 +147,7 @@ export function parseProjectFile(text) {
   } catch {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
-  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion].includes(contents.version)) {
+  if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
@@ -167,9 +169,10 @@ export function parseProjectFile(text) {
   const items = project.items.map(item => {
     if (!isRecord(item)) throw new Error('The project contains an invalid model.');
     const { id, type, name, width, height, depth, x, z, elevation, rotation, finish, thickness, decorated } = item;
-    if (!isId(id) || ids.has(id) || !isName(name) || typeof type !== 'string' || !Object.hasOwn(catalogById, type) ||
-        typeof finish !== 'string' || !Object.hasOwn(finishById, finish) || !between(width, 150, 5000) || !between(height, 160, 3500) ||
-        !between(depth, 150, 5000) || !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
+    const template = isOption(catalogById, type) ? catalogById[type] : null;
+    if (!isId(id) || ids.has(id) || !isName(name) || !template || !isOption(finishById, finish) || !between(width, 150, 5000) ||
+        !between(height, template.minHeight ?? 160, 3500) || !between(depth, template.minDepth ?? 150, 5000) ||
+        !between(x, ...structureLimits.position) || !between(z, ...structureLimits.position) ||
         !between(elevation, 0, 5000) || !between(rotation, 0, 359) || !between(thickness, 9, 30) ||
         (decorated !== undefined && typeof decorated !== 'boolean')) {
       throw new Error('The project contains an invalid model, dimension, or finish.');
@@ -180,6 +183,17 @@ export function parseProjectFile(text) {
     if (item.open !== undefined) {
       if (typeof item.open !== 'boolean') throw new Error('The project contains an invalid cabinet opening.');
       result.open = item.open;
+    }
+    if (item.hingeSide !== undefined) {
+      if (template.frameDoors !== 1 || !['left', 'right'].includes(item.hingeSide)) throw new Error('The project contains an invalid door hinge.');
+      result.hingeSide = item.hingeSide;
+    }
+    if (item.drawerRatios !== undefined) {
+      if (!template.drawerRatios || !Array.isArray(item.drawerRatios) || item.drawerRatios.length !== template.drawerRatios.length
+        || item.drawerRatios.some(ratio => !Number.isInteger(ratio) || !between(ratio, 1, drawerRatioLimit))) {
+        throw new Error('The project contains invalid drawer proportions.');
+      }
+      result.drawerRatios = item.drawerRatios;
     }
     if (item.partEdits !== undefined) result.partEdits = readPartEdits(item.partEdits);
     for (const field of ['rotationX', 'rotationZ']) {

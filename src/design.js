@@ -15,6 +15,16 @@ export const catalog = [
   { id: 'tall', name: 'Tall Pantry', category: 'Tall', size: [600, 2250, 620], finish: 'olive' },
   { id: 'sink', name: 'Sink Cabinet', category: 'Base', size: [800, 900, 600], finish: 'olive', countertop: true },
   { id: 'island', name: 'Kitchen Island', category: 'Base', size: [1800, 920, 900], finish: 'walnut', countertop: true },
+  { id: 'semi-single-frame', name: 'Single Door Frame (L/R)', category: 'Base', baseSection: 'SEMI', size: [450, 850, 50], minDepth: 40,
+    finish: 'walnut', caseFinish: 'ivory', frameDoors: 1 },
+  { id: 'semi-double-frame', name: 'Double Door Cabinet', category: 'Base', baseSection: 'SEMI', size: [800, 850, 50], minDepth: 40,
+    finish: 'walnut', caseFinish: 'ivory', frameDoors: 2 },
+  { id: 'semi-pullout', name: 'Narrow Pullout Cabinet', category: 'Base', baseSection: 'SEMI', size: [200, 850, 550],
+    finish: 'walnut', caseFinish: 'ivory', pullout: true, countertopOptional: true },
+  { id: 'semi-three-drawer', name: '3 Drawer Base Cabinet (X:Y:Z)', category: 'Base', baseSection: 'SEMI', size: [600, 850, 560], minHeight: 540,
+    finish: 'walnut', caseFinish: 'ivory', drawerRatios: [1, 1, 2], countertopOptional: true },
+  { id: 'semi-two-drawer', name: '2 Drawer Base Cabinet (X:Y)', category: 'Base', baseSection: 'SEMI', size: [600, 850, 560], minHeight: 420,
+    finish: 'walnut', caseFinish: 'ivory', drawerRatios: [1, 1], countertopOptional: true },
   { id: 'oven', name: 'Range Cooker', category: 'Appliances', size: [760, 900, 640], finish: 'charcoal', appliance: true },
   { id: 'fridge', name: 'Refrigerator', category: 'Appliances', size: [800, 1950, 700], finish: 'charcoal', appliance: true },
   { id: 'stool', name: 'Counter Stool', category: 'Furniture', size: [420, 660, 420], finish: 'oak', furniture: true },
@@ -65,13 +75,16 @@ export function emptyProject(name, clientName = '') {
 
 export function cutParts(items) {
   return items.flatMap(item => {
+    const template = catalogById[item.type];
     const rows = new Map();
-    for (const component of cabinetParts(item, catalogById[item.type])) {
+    for (const component of cabinetParts(item, template)) {
       if (!component.cut) continue;
-      const [part, length, width, thickness, material = finishById[item.finish].name] = component.cut;
-      const previous = rows.get(part);
+      const finish = component.style === 'slab' ? item.finish : template.caseFinish ?? item.finish;
+      const [part, length, width, thickness, material = finishById[finish].name] = component.cut;
+      const key = JSON.stringify([part, length, width, thickness, material]);
+      const previous = rows.get(key);
       if (previous) previous.quantity += 1;
-      else rows.set(part, { id: item.id, cabinet: item.name, part, quantity: 1, length, width, thickness, material });
+      else rows.set(key, { id: item.id, cabinet: item.name, part, quantity: 1, length, width, thickness, material });
     }
     return [...rows.values()];
   });

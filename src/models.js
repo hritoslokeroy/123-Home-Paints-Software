@@ -162,6 +162,7 @@ function addUnderCabinetStrip(bottom, part) {
 
 function buildCabinet(root, item, template, body) {
   const groups = new Map();
+  const casework = template.caseFinish ? standard(finishById[template.caseFinish].color, 0.59) : body;
   const plywood = standard('#b8a487', 0.70);
   const dark = standard('#2a2b23');
   const brass = standard('#ab8150', 0.38, 0.55);
@@ -230,7 +231,7 @@ function buildCabinet(root, item, template, body) {
         break;
       default:
         if (part.size) {
-          const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : body;
+          const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : part.material === 'metal' ? metal : casework;
           if (part.cutout) cutoutPanel(group, part.size, part.cutout, material);
           else box(group, ...part.size.map(m), 0, 0, 0, material);
         }
@@ -355,41 +356,59 @@ function floorMaterial(width, depth, room) {
   return material;
 }
 
+function fitWallPanels(panels, start, end, bottom, top, opening) {
+  if (!opening) {
+    panels[0](start, end, bottom, top);
+    return;
+  }
+  const low = T.MathUtils.clamp(opening.y - opening.height / 2, bottom, top);
+  const high = T.MathUtils.clamp(opening.y + opening.height / 2, bottom, top);
+  const from = opening.across - opening.width / 2;
+  const to = opening.across + opening.width / 2;
+  panels[0](start, end, bottom, low);
+  panels[1](start, end, high, top);
+  panels[2](start, from, low, high);
+  panels[3](to, end, low, high);
+}
+
 function addBacksplash(wall, span, layout, material, opening) {
   const { axis, boundary, side } = wall.userData.wall;
   const start = -span / 2 + 0.008, end = span / 2 - 0.008;
   const bottom = 0.90, top = 1.57;
   const direction = axis === 'x' ? side : -side;
   const yaw = axis === 'x' ? -side * Math.PI / 2 : side === 1 ? Math.PI : 0;
-  function panel(from, to, low, high) {
-    if (to - from < 0.001 || high - low < 0.001) return;
-    const center = (from + to) / 2;
-    const geometry = new T.PlaneGeometry(to - from, high - low);
+  const panels = Array.from({ length: opening ? 4 : 1 }, () => {
+    const geometry = new T.PlaneGeometry(1, 1);
+    const positions = geometry.getAttribute('position');
     const uv = geometry.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) {
-      const across = center - start + direction * (uv.getX(i) - 0.5) * (to - from);
-      const y = low - bottom + uv.getY(i) * (high - low);
-      uv.setXY(i, across / (layout.width * 2), y / (layout.height * 2));
-    }
     const mesh = new T.Mesh(geometry, material);
     mesh.name = 'wall-tiles';
     const wallFace = boundary - side * 0.008;
-    const y = (low + high) / 2;
-    mesh.position.set(axis === 'x' ? wallFace : center, y, axis === 'x' ? center : wallFace);
     mesh.rotation.y = yaw;
     mesh.receiveShadow = true;
     wall.add(mesh);
-  }
-  const sill = opening ? Math.max(bottom, opening.y - opening.height / 2) : top;
-  const head = opening ? Math.min(top, opening.y + opening.height / 2) : bottom;
-  if (sill >= head) {
-    panel(start, end, bottom, top);
-    return;
-  }
-  panel(start, end, bottom, sill);
-  panel(start, end, head, top);
-  panel(start, opening.across - opening.width / 2, sill, head);
-  panel(opening.across + opening.width / 2, end, sill, head);
+    return (from, to, low, high) => {
+      const width = to - from, height = high - low;
+      mesh.visible = width >= 0.001 && height >= 0.001;
+      if (!mesh.visible) {
+        mesh.layers.disable(0);
+        return;
+      }
+      mesh.layers.enable(0);
+      const center = (from + to) / 2;
+      mesh.scale.set(width, height, 1);
+      mesh.position.set(axis === 'x' ? wallFace : center, (low + high) / 2, axis === 'x' ? center : wallFace);
+      for (let i = 0; i < uv.count; i++) {
+        const across = center - start + direction * positions.getX(i) * width;
+        const y = low - bottom + (positions.getY(i) + 0.5) * height;
+        uv.setXY(i, across / (layout.width * 2), y / (layout.height * 2));
+      }
+      uv.needsUpdate = true;
+    };
+  });
+  const updateTiles = () => fitWallPanels(panels, start, end, bottom, top, opening);
+  updateTiles();
+  return updateTiles;
 }
 
 function plant(group, x, y, z, scale = 1) {
@@ -415,6 +434,8 @@ function addRoomWindow(wall, opening, wallHeight, thickness, trim, dark, landsca
   const { across, y, width, height, template } = opening;
   const frame = new T.Group();
   frame.name = 'window-frame';
+  frame.userData.structure = { kind: 'windows', id: wall.userData.wall.id };
+  frame.userData.windowSize = [width, height, thickness];
   frame.position.set(axis === 'x' ? boundary : across, y, axis === 'x' ? across : boundary);
   frame.rotation.y = axis === 'x' ? -side * Math.PI / 2 : side === 1 ? Math.PI : 0;
   wall.add(frame);
@@ -438,7 +459,10 @@ function addRoomWindow(wall, opening, wallHeight, thickness, trim, dark, landsca
   const marker = box(frame, width, 0.01, thickness + 0.018, 0, wallHeight - y + 0.008, -thickness / 2, standard('#7aa7b7'));
   marker.name = 'plan-window';
   marker.visible = marker.castShadow = marker.receiveShadow = false;
-  marker.raycast = () => {};
+  marker.raycast = function (raycaster, hits) {
+    if (this.visible) T.Mesh.prototype.raycast.call(this, raycaster, hits);
+  };
+  return { frame, marker };
 }
 
 export function buildRoom(room, staged) {
@@ -468,29 +492,37 @@ export function buildRoom(room, staged) {
     const extent = span / 2 + (sideWall ? thickness : 0);
     const center = boundary + side * thickness / 2;
     const trimCenter = boundary - side * 0.012;
-    function panel(from, to, bottom, top) {
-      const across = (from + to) / 2;
-      box(wallGroup, sideWall ? thickness : to - from, top - bottom, sideWall ? to - from : thickness,
-        sideWall ? center : across, (bottom + top) / 2, sideWall ? across : center, material);
-    }
-    let opening;
+    const panels = Array.from({ length: windows[id] ? 4 : 1 }, () => {
+      const mesh = box(wallGroup, 1, 1, 1, 0, 0, 0, material);
+      return (from, to, bottom, top) => {
+        const across = (from + to) / 2;
+        mesh.scale.set(sideWall ? thickness : to - from, top - bottom, sideWall ? to - from : thickness);
+        mesh.position.set(sideWall ? center : across, (bottom + top) / 2, sideWall ? across : center);
+      };
+    });
+    let opening, openingModel;
     if (windows[id]) {
       const { template, width, height, offset, sill } = fittedWindow(room, id, windows[id]);
       opening = { template, width: m(width), height: m(height), across: m(offset), y: m(sill + height / 2) };
-      const start = m(offset - width / 2), end = m(offset + width / 2);
-      const low = m(sill), high = m(sill + height);
-      panel(-extent, extent, 0, low);
-      panel(-extent, extent, high, h);
-      panel(-extent, start, low, high);
-      panel(end, extent, low, high);
       landscape ??= new T.MeshBasicMaterial({ map: landscapeTexture() });
-      addRoomWindow(wallGroup, opening, h, thickness, trim, dark, landscape);
-    } else {
-      panel(-extent, extent, 0, h);
+      openingModel = addRoomWindow(wallGroup, opening, h, thickness, trim, dark, landscape);
     }
+    fitWallPanels(panels, -extent, extent, 0, h, opening);
     box(wallGroup, sideWall ? 0.026 : span, 0.09, sideWall ? span : 0.027,
       sideWall ? trimCenter : 0, 0.048, sideWall ? 0 : trimCenter, trim);
-    if (tileMaterial) addBacksplash(wallGroup, span, layout, tileMaterial, opening);
+    const updateTiles = tileMaterial && addBacksplash(wallGroup, span, layout, tileMaterial, opening);
+    if (openingModel) {
+      const { frame, marker } = openingModel;
+      frame.userData.placeWindow = ({ sill, offset }) => {
+        opening.across = m(offset);
+        opening.y = m(sill) + opening.height / 2;
+        frame.position[sideWall ? 'z' : 'x'] = opening.across;
+        frame.position.y = opening.y;
+        marker.position.y = h - opening.y + 0.008;
+        fitWallPanels(panels, -extent, extent, 0, h, opening);
+        updateTiles?.();
+      };
+    }
     return wallGroup;
   }
   if (structure.floor) {

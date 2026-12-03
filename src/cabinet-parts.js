@@ -1,6 +1,7 @@
 import { countertopMaterials, countertopSettings, sinkEnabled } from './surface-options.js';
 
 export const partOffsetLimit = 12000;
+export const drawerRatioLimit = 6;
 
 export function hasCabinetParts(template) {
   return Boolean(template && !template.appliance && !template.furniture);
@@ -40,39 +41,57 @@ export function cabinetParts(item, template) {
   }
 
   const bodyY = toe + bodyHeight / 2;
-  for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
-    board('side-' + side.toLowerCase(), side + ' side panel', [sign * (w - t) / 2, bodyY, bodyZ],
-      [t, bodyHeight, bodyDepth], ['Side panel', bodyHeight, bodyDepth, t]);
+  if (template.frameDoors) {
+    const stile = Math.min(52, Math.floor(w / 5));
+    const rail = Math.min(55, Math.floor(bodyHeight / 5));
+    const clearWidth = w - 2 * stile;
+    for (const [side, sign] of [['left', -1], ['right', 1]]) {
+      board('frame-stile-' + side, 'Frame stile (' + side + ')', [sign * (w - stile) / 2, bodyY, bodyZ],
+        [stile, bodyHeight, bodyDepth], ['Frame stile', bodyHeight, stile, bodyDepth]);
+    }
+    for (const [side, sign] of [['bottom', -1], ['top', 1]]) {
+      board('frame-rail-' + side, 'Frame rail (' + side + ')', [0, bodyY + sign * (bodyHeight - rail) / 2, bodyZ],
+        [clearWidth, rail, bodyDepth], ['Frame rail', clearWidth, rail, bodyDepth]);
+    }
+  } else {
+    for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
+      board('side-' + side.toLowerCase(), side + ' side panel', [sign * (w - t) / 2, bodyY, bodyZ],
+        [t, bodyHeight, bodyDepth], ['Side panel', bodyHeight, bodyDepth, t]);
+    }
+    const topY = toe + bodyHeight - t / 2;
+    if (template.drawerRatios && !sink) {
+      const railDepth = Math.min(75, Math.floor(bodyDepth / 4));
+      for (const [side, sign] of [['front', 1], ['back', -1]]) {
+        board('top-rail-' + side, 'Top rail (' + side + ')', [0, topY, bodyZ + sign * (bodyDepth - railDepth) / 2],
+          [innerWidth, t, railDepth], ['Top rail', innerWidth, railDepth, t]);
+      }
+    } else {
+      board('top', 'Top panel', [0, topY, bodyZ], [innerWidth, t, bodyDepth],
+        ['Top and bottom', innerWidth, bodyDepth, t], sink ? { cutout: [sinkW, sinkD, 0, -bodyZ] } : undefined);
+    }
+    board('bottom', 'Bottom panel', [0, toe + t / 2, bodyZ], [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t]);
+    board('back', 'Back panel', [0, bodyY, -d / 2 + 3], [w, bodyHeight, 6], ['Back panel', bodyHeight, w, 6, 'Plywood'], { material: 'plywood' });
   }
-  board('top', 'Top panel', [0, toe + bodyHeight - t / 2, bodyZ],
-    [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t],
-    sink ? { cutout: [sinkW, sinkD, 0, -bodyZ] } : undefined);
-  board('bottom', 'Bottom panel', [0, toe + t / 2, bodyZ],
-    [innerWidth, t, bodyDepth], ['Top and bottom', innerWidth, bodyDepth, t]);
-  board('back', 'Back panel', [0, bodyY, -d / 2 + 3],
-    [w, bodyHeight, 6], ['Back panel', bodyHeight, w, 6, 'Plywood'], { material: 'plywood' });
   if (toe) {
     board('toe-kick', 'Toe kick', [0, toe / 2, frontEdge - 50],
       [w, toe, t], ['Toe kick', w, toe, t], { material: 'dark' });
   }
 
-  const shelves = { drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1;
+  const shelves = template.frameDoors || template.pullout || template.drawerRatios ? 0 : ({ drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1);
   for (let i = 1; i <= shelves; i++) {
     const y = toe + t + i * (bodyHeight - 2 * t) / (shelves + 1);
     board('shelf-' + i, 'Shelf ' + i, [0, y, bodyZ - 7.5],
       [innerWidth, t, bodyDepth - 15], ['Shelf', innerWidth, bodyDepth - 15, t]);
   }
 
-  if (type === 'drawer') {
-    const faceHeight = Math.floor((bodyHeight - 8) / 3);
+  if (type === 'drawer' || template.drawerRatios) {
     const boxDepth = bodyDepth - 45, boxWidth = innerWidth - 52;
-    const boxHeight = Math.min(110, faceHeight - 18);
     const boxZ = frontEdge - boxDepth / 2 - 8;
-    const bottomY = -faceHeight / 2 + 12;
-    for (let row = 0; row < 3; row++) {
+    function drawer(row, y, faceHeight, extension, boxHeightLimit) {
       const id = 'drawer-' + (row + 1), name = 'Drawer ' + (row + 1);
-      const y = toe + (row + 0.5) * bodyHeight / 3;
-      add(id, name, [0, y, open ? boxDepth * (0.86 - row * 0.12) : 0], { openable: true });
+      const boxHeight = Math.min(boxHeightLimit, faceHeight - 18);
+      const bottomY = -faceHeight / 2 + 12;
+      add(id, name, [0, y, open ? boxDepth * extension : 0], { openable: true });
       board(id + '-face', name + ' face', [0, 0, faceZ], [w - 4, faceHeight, t],
         ['Drawer front', w - 4, faceHeight, t], { parent: id, style: 'slab' });
       add(id + '-handle', name + ' G-profile handle', [0, faceHeight / 2, t / 2],
@@ -92,8 +111,49 @@ export function cabinetParts(item, template) {
       board(id + '-bottom', name + ' bottom', [0, bottomY, boxZ], [boxWidth, 6, boxDepth],
         ['Drawer bottom', boxWidth, boxDepth, 6, 'Plywood'], plywood);
     }
+    if (template.drawerRatios) {
+      const ratios = item.drawerRatios ?? template.drawerRatios;
+      const gap = 4;
+      const total = ratios.reduce((sum, ratio) => sum + ratio, 0);
+      const space = bodyHeight - gap * (ratios.length + 1);
+      const heights = ratios.map(ratio => Math.floor(space * ratio / total));
+      const remainder = space - heights.reduce((sum, height) => sum + height, 0);
+      let top = toe + bodyHeight - gap - remainder / 2;
+      heights.forEach((faceHeight, row) => {
+        drawer(row, top - faceHeight / 2, faceHeight, 0.72 - row * 0.12, 200);
+        top -= faceHeight + gap;
+      });
+    } else {
+      const faceHeight = Math.floor((bodyHeight - 8) / 3);
+      for (let row = 0; row < 3; row++) drawer(row, toe + (row + 0.5) * bodyHeight / 3, faceHeight, 0.86 - row * 0.12, 110);
+    }
+  } else if (template.pullout) {
+    const trayWidth = innerWidth - 22;
+    const trayDepth = bodyDepth - 40;
+    const trayZ = frontEdge - trayDepth / 2 - 8;
+    const faceHeight = bodyHeight - 4;
+    add('pullout', 'Pullout', [0, 0, open ? trayDepth * 0.84 : 0], { openable: true });
+    board('pullout-face', 'Pullout face', [0, bodyY, faceZ], [w - 4, faceHeight, t],
+      ['Pullout front', w - 4, faceHeight, t], { parent: 'pullout', style: 'slab' });
+    add('pullout-handle', 'Pullout G-profile handle', [0, faceHeight / 2, t / 2],
+      { parent: 'pullout-face', style: 'g-profile', length: w - 8 });
+    for (const [index, level] of [0.17, 0.57].entries()) {
+      const id = 'pullout-tray-' + (index + 1);
+      const name = 'Pullout tray ' + (index + 1);
+      const y = toe + bodyHeight * level;
+      board(id, name, [0, y, trayZ], [trayWidth, 12, trayDepth],
+        ['Pullout tray bottom', trayDepth, trayWidth, 12, 'Plywood'], { parent: 'pullout', material: 'plywood' });
+      for (const [side, sign] of [['left', -1], ['right', 1]]) {
+        board(id + '-' + side, name + ' ' + side + ' rail', [sign * (trayWidth - 5) / 2, 19, 0],
+          [5, 38, trayDepth], undefined, { parent: id, material: 'metal' });
+      }
+      for (const [side, sign] of [['front', 1], ['back', -1]]) {
+        board(id + '-' + side, name + ' ' + side + ' rail', [0, 19, sign * (trayDepth - 5) / 2],
+          [trayWidth - 10, 38, 5], undefined, { parent: id, material: 'metal' });
+      }
+    }
   } else if (type !== 'shelf') {
-    const columns = w > 620 ? 2 : 1;
+    const columns = template.frameDoors ?? (w > 620 ? 2 : 1);
     const rows = type === 'tall' ? 2 : 1;
     const doorWidth = Math.floor(w / columns) - 4, doorHeight = Math.floor(bodyHeight / rows) - 4;
     for (let row = 0; row < rows; row++) {
@@ -103,14 +163,14 @@ export function cabinetParts(item, template) {
         const side = columns === 1 ? '' : col === 0 ? 'left ' : 'right ';
         const label = section + side + 'door';
         const name = label[0].toUpperCase() + label.slice(1);
-        const hinge = col === 0 ? -1 : 1;
+        const hinge = col === 0 && !(template.frameDoors === 1 && item.hingeSide === 'right') ? -1 : 1;
         const center = -hinge * doorWidth / 2;
         const x = (col + 0.5) * w / columns - w / 2 - center;
         const y = toe + (row + 0.5) * bodyHeight / rows;
         board(id, name, [x, y, faceZ], [doorWidth, doorHeight, t],
           ['Door', doorWidth, doorHeight, t],
           { style: 'slab', center, yaw: open ? hinge * 100 : 0, openable: true });
-        if (template.countertop || type === 'console' || (type === 'tall' && row === 0)) {
+        if (template.category === 'Base' || type === 'console' || (type === 'tall' && row === 0)) {
           add(id + '-handle', name + ' G-profile handle', [center, doorHeight / 2, t / 2],
             { parent: id, style: 'g-profile', length: doorWidth - 4 });
         } else {

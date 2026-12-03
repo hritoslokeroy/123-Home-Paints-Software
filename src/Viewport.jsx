@@ -63,11 +63,17 @@ export function createThumbnails() {
   const camera = new T.OrthographicCamera(-1, 1, 0.78, -0.78, 0.01, 25);
   try {
     return Object.fromEntries(catalog.map(template => {
-      const item = makeItem(template.id, { elevation: 0 });
+      const item = makeItem(template.id, { elevation: 0, open: template.baseSection === 'SEMI' });
       const model = buildModel(item);
       scene.add(model);
       const center = new T.Vector3(0, item.height / 2000, 0);
-      const span = Math.max(item.width * 1.15, item.height * 1.2, item.depth * 1.05) / 1000;
+      const size = new T.Vector3(item.width, item.height, item.depth).multiplyScalar(0.001);
+      if (item.open) {
+        const bounds = new T.Box3().setFromObject(model);
+        bounds.getCenter(center);
+        bounds.getSize(size);
+      }
+      const span = Math.max(size.x * 1.15, size.y * 1.2, size.z * 1.05);
       camera.zoom = 1.35 / span;
       camera.position.copy(center).add(new T.Vector3(2.55, 1.62, 3.3));
       camera.lookAt(center);
@@ -179,7 +185,7 @@ export const Viewport = forwardRef(function Viewport({
       renderer.render(scene, g.camera);
     }
     function applyRoomVisibility(camera) {
-      const isPlan = camera.isOrthographicCamera;
+      const isPlan = camera.isOrthographicCamera === true;
       const { project: { room }, roomSetup } = props.current;
       const ceilingVisible = !isPlan && insideRoom(room, camera.position);
       ground.visible = !isPlan;
@@ -213,10 +219,17 @@ export const Viewport = forwardRef(function Viewport({
     }
     function layoutRoomOutline() {
       const { roomSetup, roomSelection, project: { room } } = props.current;
-      const target = roomSetup && roomSelection && g.roomParts.find(object => {
-        const { kind, id } = object.userData.structure;
-        return object.visible && kind === roomSelection.kind && id === roomSelection.id;
-      });
+      let target;
+      if (roomSetup && roomSelection?.kind === 'windows') {
+        const wall = g.walls.find(object => object.visible && object.userData.wall.id === roomSelection.id);
+        const frame = wall?.getObjectByName('window-frame');
+        target = g.camera.isOrthographicCamera ? frame?.getObjectByName('plan-window') : frame;
+      } else if (roomSetup && roomSelection) {
+        target = g.roomParts.find(object => {
+          const { kind, id } = object.userData.structure;
+          return object.visible && kind === roomSelection.kind && id === roomSelection.id;
+        });
+      }
       roomOutline.visible = Boolean(target);
       if (!target) return;
       target.getWorldScale(roomOutline.scale);
@@ -231,6 +244,7 @@ export const Viewport = forwardRef(function Viewport({
           axis === 'x' ? room.depth / 1000 + 2 * thickness : thickness));
       } else {
         target.getWorldPosition(roomOutline.position);
+        if (target.userData.windowSize) roomOutline.scale.multiply(new T.Vector3(...target.userData.windowSize));
       }
       roomOutline.scale.addScalar(0.01);
     }

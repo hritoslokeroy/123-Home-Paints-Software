@@ -41,7 +41,7 @@ test('drawers carry their box pieces as they extend', () => {
 });
 
 test('lower cabinet doors and drawer fascias have flat fronts and aluminium edge pulls', () => {
-  for (const type of ['base', 'drawer', 'sink', 'island', 'console']) {
+  for (const type of ['base', 'drawer', 'sink', 'island', 'console', 'semi-single-frame', 'semi-double-frame', 'semi-three-drawer', 'semi-two-drawer']) {
     const parts = cabinetParts(makeItem(type, { width: 850 }), catalogById[type]);
     const fronts = parts.filter(part => part.cut?.[0] === 'Door' || part.cut?.[0] === 'Drawer front');
     const handles = parts.filter(part => part.id.endsWith('-handle'));
@@ -55,6 +55,32 @@ test('lower cabinet doors and drawer fascias have flat fronts and aluminium edge
       assert.equal(handle.length, front.size[0] - 4, type);
     }
   }
+});
+
+test('SEMI frames have clear openings and the single door can hinge on either side', () => {
+  const item = makeItem('semi-single-frame', { finish: 'ivory', open: true });
+  const left = cabinetParts(item, catalogById[item.type]);
+  const right = cabinetParts({ ...item, hingeSide: 'right' }, catalogById[item.type]);
+  assert.equal(left.filter(part => part.id.startsWith('frame-')).length, 4);
+  assert.ok(!left.some(part => part.id === 'back' || part.id.startsWith('shelf')));
+  const leftDoor = left.find(part => part.id === 'door-1-1');
+  const rightDoor = right.find(part => part.id === 'door-1-1');
+  assert.ok(leftDoor.position[0] < 0 && leftDoor.yaw < 0);
+  assert.ok(rightDoor.position[0] > 0 && rightDoor.yaw > 0);
+  const double = cabinetParts(makeItem('semi-double-frame', { width: 600 }), catalogById['semi-double-frame']);
+  assert.equal(double.filter(part => part.openable).length, 2);
+});
+
+test('the narrow pullout moves its fascia and trays without adding feet', () => {
+  const item = makeItem('semi-pullout');
+  const parts = cabinetParts(item, catalogById[item.type]);
+  const opened = cabinetParts({ ...item, open: true }, catalogById[item.type]);
+  assert.ok(opened.find(part => part.id === 'pullout').position[2] > 300);
+  assert.deepEqual(parts.find(part => part.id === 'pullout-face'), opened.find(part => part.id === 'pullout-face'));
+  assert.equal(parts.filter(part => part.cut?.[0] === 'Pullout tray bottom').length, 2);
+  assert.equal(parts.find(part => part.id === 'pullout-handle').style, 'g-profile');
+  assert.ok(!parts.some(part => /leg|toe|countertop/.test(part.id)));
+  assert.equal(parts.find(part => part.id === 'bottom').position[1] - item.thickness / 2, 0);
 });
 
 test('the lower pantry pull is an aluminium extrusion attached to a plain door', () => {

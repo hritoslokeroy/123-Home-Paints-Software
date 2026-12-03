@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { beamFootprint, perimeterMove, roomPositionLimit, roomStructure } from './room-structure.js';
+import { beamFootprint, fittedWindow, perimeterMove, roomPositionLimit, roomStructure, roomWindows } from './room-structure.js';
 
 const up = new T.Vector3(0, 1, 0);
 
@@ -43,8 +43,23 @@ function perimeterDrag(viewport, room, target) {
   };
 }
 
-function partDrag(viewport, room, target, { kind, id }) {
+function partDrag(viewport, project, target, { kind, id }) {
+  const { room, staged } = project;
   if (kind === 'perimeter') return perimeterDrag(viewport, room, target);
+  if (kind === 'windows') {
+    const existing = roomWindows(room, staged)[id];
+    if (!existing) return null;
+    const initial = fittedWindow(room, id, existing);
+    const along = target.parent.userData.wall.axis === 'x' ? 'z' : 'x';
+    return {
+      preview(movement) {
+        const { offset, sill } = fittedWindow(room, id, { ...initial, offset: initial.offset + movement[along], sill: initial.sill + movement.y });
+        target.userData.placeWindow({ offset, sill });
+        return offset !== initial.offset || sill !== initial.sill ? { offset, sill } : null;
+      },
+      reset() { target.userData.placeWindow(initial); },
+    };
+  }
   const part = room.structure?.[kind]?.find(entry => entry.id === id);
   if (!part) return null;
   const initial = target.position.clone();
@@ -87,13 +102,13 @@ export function bindRoomInteractions(viewport, props) {
     const hits = raycaster.intersectObjects(candidates, true).flatMap(hit => {
       let target = hit.object;
       while (target?.visible && !target.userData.structure) target = target.parent;
-      return target?.visible ? [{ target, point: hit.point, selection: target.userData.structure }] : [];
+      return target?.visible ? [{ target, point: hit.point, selection: target.userData.structure, marker: hit.object.name === 'plan-window' }] : [];
     });
     if (!viewport.camera.isOrthographicCamera || hits.length < 2) return hits[0];
     // In plan the beam is overhead. Prefer the selected element or the structure beneath it.
     const selected = props.current.roomSelection;
     const chosen = hits.find(({ selection }) => selection.id === selected?.id && selection.kind === selected.kind);
-    return chosen ?? hits.find(({ selection }) => selection.kind !== 'beams') ?? hits[0];
+    return hits.find(hit => hit.marker) ?? chosen ?? hits.find(({ selection }) => selection.kind !== 'beams') ?? hits[0];
   }
 
   function updateScene() {
@@ -106,7 +121,7 @@ export function bindRoomInteractions(viewport, props) {
     if (!props.current.roomSetup) return;
     cast(event);
     const hit = pick();
-    const update = hit && partDrag(viewport, props.current.project.room, hit.target, hit.selection);
+    const update = hit && partDrag(viewport, props.current.project, hit.target, hit.selection);
     props.current.onRoomSelect(hit?.selection ?? null);
     if (!update) return;
 
@@ -115,7 +130,12 @@ export function bindRoomInteractions(viewport, props) {
     canvas.setPointerCapture(event.pointerId);
     controls.enabled = false;
     canvas.style.cursor = 'grabbing';
-    const normal = Math.abs(raycaster.ray.direction.y) < 0.025 ? viewport.camera.getWorldDirection(new T.Vector3()) : up;
+    let normal = up;
+    if (hit.selection.kind === 'windows' && viewport.camera.isPerspectiveCamera) {
+      const axis = hit.target.parent.userData.wall.axis;
+      normal = new T.Vector3(axis === 'x' ? 1 : 0, 0, axis === 'z' ? 1 : 0);
+    }
+    if (Math.abs(raycaster.ray.direction.dot(normal)) < 0.025) normal = viewport.camera.getWorldDirection(new T.Vector3());
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal, hit.point);
     active = { id: event.pointerId, x: event.clientX, y: event.clientY, selection: hit.selection, update, plane, anchor: hit.point, change: null };
   }
@@ -135,7 +155,7 @@ export function bindRoomInteractions(viewport, props) {
     if (!raycaster.ray.intersectPlane(active.plane, point)) return;
     const step = props.current.snap && !event.shiftKey ? 50 : 1;
     const distance = axis => Math.round((point[axis] - active.anchor[axis]) * 1000 / step) * step;
-    active.change = active.update.preview({ x: distance('x'), z: distance('z') });
+    active.change = active.update.preview({ x: distance('x'), y: distance('y'), z: distance('z') });
     active.moved = true;
     updateScene();
   }

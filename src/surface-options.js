@@ -31,7 +31,7 @@ export const countertopOverhangLimit = 6000;
 export const defaultWallColor = '#e7dfcd';
 
 export function canFitCountertop(template) {
-  return Boolean(template?.countertop || template?.id === 'console');
+  return Boolean(template?.countertop || template?.countertopOptional || template?.id === 'console');
 }
 
 export function maxCountertopThickness(item) {

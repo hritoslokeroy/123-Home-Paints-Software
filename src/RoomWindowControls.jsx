@@ -8,7 +8,7 @@ export function RoomWindowControls({ room, staged, updateRoom, selection, onSele
   const windows = roomWindows(room, staged);
   const walls = Object.fromEntries(Object.entries(perimeterWalls).filter(([id]) => structure.perimeter[id]));
   const [lastWall, setLastWall] = useState('back');
-  const currentWall = selection?.kind === 'perimeter' && walls[selection.id] ? selection.id : lastWall;
+  const currentWall = (selection?.kind === 'perimeter' || selection?.kind === 'windows') && walls[selection.id] ? selection.id : lastWall;
   const wall = walls[currentWall] ? currentWall : Object.keys(walls)[0];
   const window = wall && windows[wall] && fittedWindow(room, wall, windows[wall]);
   const offsetLimit = window && windowOffsetLimit(room, wall, window.width);
@@ -19,7 +19,7 @@ export function RoomWindowControls({ room, staged, updateRoom, selection, onSele
     if (next) openings[wall] = fittedWindow(room, wall, next);
     else delete openings[wall];
     updateRoom({ structure: { ...structure, windows: openings } });
-    onSelect({ kind: 'perimeter', id: wall });
+    onSelect({ kind: next ? 'windows' : 'perimeter', id: wall });
   }
 
   function chooseTemplate(template) {
@@ -32,7 +32,7 @@ export function RoomWindowControls({ room, staged, updateRoom, selection, onSele
     {wall ? <>
       <FinishSelect label="Wall for window" options={walls} value={wall} onChange={id => {
         setLastWall(id);
-        onSelect({ kind: 'perimeter', id });
+        onSelect({ kind: windows[id] ? 'windows' : 'perimeter', id });
       }} />
       <div className="window-templates" role="group" aria-label="Window templates">
         {Object.entries(windowTemplates).map(([key, template]) => <button key={key} className="window-template" type="button"
