@@ -97,7 +97,7 @@ export const Viewport = forwardRef(function Viewport({
     focus() { graphics.current?.renderer.domElement.focus({ preventScroll: true }); },
     zoom(factor) { graphics.current?.zoom(factor); },
     reset() { graphics.current?.frame(); },
-    frameCabinet() { graphics.current?.frameCabinet(); },
+    frameSelection() { graphics.current?.frameSelection(); },
     getCamera() { return graphics.current?.camera; },
   }), []);
 
@@ -143,7 +143,7 @@ export const Viewport = forwardRef(function Viewport({
     scene.add(ground, shell, items, selection, gizmos.root);
     const g = {
       renderer, camera: perspective, controls, items, selection, gizmos, walls: [], pendants: [],
-      selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameCabinet,
+      selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameSelection,
       updateSettings, rebuildRoom, rebuildItems, updateSelection,
     };
 
@@ -278,9 +278,12 @@ export const Viewport = forwardRef(function Viewport({
       controls.enableDamping = true;
       reportZoom();
     }
-    function frameCabinet() {
+    function frameSelection() {
       const model = itemModels.get(props.current.selected)?.model;
-      if (!model) return;
+      if (!model) {
+        frame();
+        return;
+      }
       const { camera } = g;
       const bounds = camera.isPerspectiveCamera ? localBounds(model) : new T.Box3().setFromObject(model);
       if (bounds.isEmpty()) return;

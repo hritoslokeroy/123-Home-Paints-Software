@@ -8,6 +8,15 @@ const textures = new Map();
 const unitBox = new T.BoxGeometry();
 const roundedBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.025);
 const renderRoundedBox = new RoundedBoxGeometry(1, 1, 1, 1, 0.025);
+// The open channel faces out from the fascia, and the tabs wrap the top edge.
+const handleSection = new T.Shape([
+  [-8, 0], [-8, 1.8], [12, 1.8], [15, 0], [15, -4.5], [11.5, -4.5],
+  [11.5, -1.7], [2.2, -1.7], [2.2, -19], [11.5, -19], [11.5, -14], [15, -14],
+  [15, -21], [12, -23], [-6, -23], [-6, -20], [-0.5, -20], [-0.5, 0],
+].map(([depth, height]) => new T.Vector2(depth / 1000, height / 1000)));
+const gProfileGeometry = new T.ExtrudeGeometry(handleSection, { depth: 1, bevelEnabled: false })
+  .rotateY(-Math.PI / 2)
+  .translate(0.5, 0, 0);
 const standard = (color, roughness = 0.78, metalness = 0) => {
   const key = [color, roughness, metalness].join(':');
   if (!materials.has(key)) materials.set(key, new T.MeshStandardMaterial({ color, roughness, metalness }));
@@ -114,13 +123,12 @@ function tube(group, points, radius, mat) {
 
 const m = value => value / 1000;
 
-function buildCabinet(root, item, template, body, finish) {
+function buildCabinet(root, item, template, body) {
   const groups = new Map();
   const plywood = standard('#b8a487', 0.70);
   const dark = standard('#2a2b23');
   const brass = standard('#ab8150', 0.38, 0.55);
   const metal = standard('#9b9990', 0.31, 0.58);
-  const inset = finish.kind === 'wood' ? body : standard(new T.Color(finish.color).multiplyScalar(0.86).getStyle());
   for (const part of cabinetParts(item, template)) {
     const group = new T.Group();
     group.name = part.id;
@@ -133,24 +141,14 @@ function buildCabinet(root, item, template, body, finish) {
     groups.set(part.id, group);
 
     switch (part.style) {
-      case 'shaker':
-      case 'fluted': {
-        const [w, h, d] = part.size.map(m);
-        const x = m(part.center);
-        box(group, w, h, d, x, 0, 0, body, true);
-        if (part.style === 'shaker' && h > 0.36 && w > 0.21) {
-          box(group, w - 0.084, h - 0.092, 0.004, x, 0, d / 2 + 0.001, inset);
-          for (const sign of [-1, 1]) {
-            box(group, 0.039, h - 0.016, 0.009, x + sign * (w / 2 - 0.025), 0, d / 2 + 0.004, body);
-            box(group, w - 0.086, 0.041, 0.009, x, sign * (h / 2 - 0.026), d / 2 + 0.004, body);
-          }
-        }
-        if (part.style === 'fluted' && h > 0.02) {
-          const strips = Math.max(1, Math.floor(w / 0.026));
-          for (let i = 0; i < strips; i++) {
-            box(group, 0.0175, h - 0.016, 0.014, x + ((i + 0.5) / strips - 0.5) * w, 0, d / 2 + 0.006, body, true);
-          }
-        }
+      case 'slab':
+        box(group, ...part.size.map(m), m(part.center ?? 0), 0, 0, body);
+        break;
+      case 'g-profile': {
+        const profile = new T.Mesh(gProfileGeometry, standard('#c4c8cc', 0.34, 0.72));
+        profile.scale.x = m(part.length);
+        profile.castShadow = profile.receiveShadow = true;
+        group.add(profile);
         break;
       }
       case 'handle': {
@@ -203,7 +201,7 @@ function buildCabinet(root, item, template, body, finish) {
       default:
         if (part.size) {
           const material = part.material === 'plywood' ? plywood : part.material === 'dark' ? dark : body;
-          box(group, ...part.size.map(m), 0, 0, 0, material, part.style === 'slab');
+          box(group, ...part.size.map(m), 0, 0, 0, material);
         }
     }
   }
@@ -255,7 +253,7 @@ export function buildModel(item) {
       box(group, 0.018, height * 0.34, 0.026, w * 0.34, at, d / 2 + 0.03, metal, true);
     }
   } else {
-    buildCabinet(group, item, model, body, finish);
+    buildCabinet(group, item, model, body);
   }
   group.position.set(m(item.x), m(item.elevation), m(item.z));
   group.rotation.y = T.MathUtils.degToRad(item.rotation);
@@ -441,7 +439,9 @@ function landscapeTexture() {
 
 export function disposeModel(group) {
   group.traverse(object => {
-    if (object.geometry && object.geometry !== unitBox && object.geometry !== roundedBox) object.geometry.dispose();
+    if (object.geometry && object.geometry !== unitBox && object.geometry !== roundedBox && object.geometry !== gProfileGeometry) {
+      object.geometry.dispose();
+    }
     if (object.material?.map && !Array.from(materials.values()).includes(object.material) && !Array.from(textures.values()).includes(object.material.map)) {
       object.material.map.dispose();
       object.material.dispose();
@@ -451,6 +451,6 @@ export function disposeModel(group) {
 
 export function renderGeometry(mesh) {
   if (mesh.geometry !== roundedBox) return mesh.geometry;
-  // Most handles and flutes have sub-pixel bevels in a finished image.
+  // Most small handles have sub-pixel bevels in a finished image.
   return Math.min(mesh.scale.x, mesh.scale.y, mesh.scale.z) < 0.018 ? unitBox : renderRoundedBox;
 }

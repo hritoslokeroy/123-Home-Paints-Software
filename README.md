@@ -12,11 +12,13 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 
 ## Design, render, and export
 
-1. Choose a model from the library or on the canvas. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
+1. Choose a model from the library or on the canvas. Press **F** to focus the viewport on the selected model and **Ctrl+C** to duplicate it. In **Move**, drag red **X** to move sideways, green **Y** to change elevation, or blue **Z** to move along the room's depth axis. Drag the model itself for free movement across the floor. Use the **Inspector** to set exact dimensions, placement, finish, and board thickness.
 2. Use **Rotate model** and drag the ring to turn the selected model around its vertical axis. Press **Space** or choose **45°** in the Inspector to turn it by 45°. Snap uses 50 mm increments for movement and 15° increments when dragging the rotation ring.
 3. Switch between the **2D** floor plan and the **3D** perspective view. As you orbit in 3D, walls between the camera and the room hide automatically. Choose **Render** for the current camera or an interior angle, then save the result as a PNG.
 4. Select a cabinet and choose **Open cabinet** to swing its doors or pull out its drawers. The **Focus cabinet** crosshair brings it closer. Click an individual part in the viewport or choose it from the **Cabinet part** list. Drag it with **Move**, use the colored X, Y, and Z arrows, or enter offsets in the Inspector. Press **Delete** or choose **Delete part** to remove it. **Edit parts** works on closed cabinets and open shelving. Use **Done editing** to return to moving the whole cabinet.
 5. Open **Cut list** to review the panel schedule and export a CSV. Deleting a board removes it from the schedule. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
+
+Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors use aluminium G-profile handles fitted along the top edge of each front.
 
 Projects save automatically on the computer. From **My projects**, choose **Export current project** to save a `.123hv` file and **Open project file** to open it. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
 

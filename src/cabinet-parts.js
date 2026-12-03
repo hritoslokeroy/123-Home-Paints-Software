@@ -68,8 +68,8 @@ export function cabinetParts(item, template) {
       add(id, name, [0, y, open ? boxDepth * (0.86 - row * 0.12) : 0], { openable: true });
       board(id + '-face', name + ' face', [0, 0, faceZ], [w - 4, faceHeight, t],
         ['Drawer front', w - 4, faceHeight, t], { parent: id, style: 'slab' });
-      add(id + '-handle', name + ' handle', [0, faceHeight * 0.22, t / 2],
-        { parent: id + '-face', style: 'handle', length: Math.min(155, w * 0.65) });
+      add(id + '-handle', name + ' G-profile handle', [0, faceHeight / 2, t / 2],
+        { parent: id + '-face', style: 'g-profile', length: w - 8 });
       const plywood = { parent: id, material: 'plywood' };
       const boxY = bottomY + (boxHeight + 6) / 2;
       for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
@@ -102,8 +102,11 @@ export function cabinetParts(item, template) {
         const y = toe + (row + 0.5) * bodyHeight / rows;
         board(id, name, [x, y, faceZ], [doorWidth, doorHeight, t],
           ['Door', doorWidth, doorHeight, t],
-          { style: island ? 'fluted' : 'shaker', center, yaw: open ? hinge * 100 : 0, openable: true });
-        if (!island) {
+          { style: 'slab', center, yaw: open ? hinge * 100 : 0, openable: true });
+        if (template.countertop || type === 'console' || (type === 'tall' && row === 0)) {
+          add(id + '-handle', name + ' G-profile handle', [center, doorHeight / 2, t / 2],
+            { parent: id, style: 'g-profile', length: doorWidth - 4 });
+        } else {
           const handleX = center - hinge * Math.max(0, doorWidth / 2 - 76);
           const handleY = (type === 'wall' ? -1 : 1) * Math.max(0, doorHeight / 2 - 80);
           add(id + '-handle', name + ' handle', [handleX, handleY, t / 2 + 5],

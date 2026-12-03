@@ -115,9 +115,10 @@ function CabinetPartEditor({ item, components, selected, select, update, remove 
   </section>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet }) {
   const room = project.room;
   const area = (room.width * room.depth / 1e6).toFixed(1);
+  const focusLabel = hasCabinetParts(catalogById[item?.type]) ? 'Focus cabinet' : 'Focus selected object';
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
     <div className="inspect-tabs">
@@ -128,8 +129,8 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
         <div className="selected-object">
           <div className="selected-image">{thumbnails[item.type] ? <img src={thumbnails[item.type]} alt="" /> : <Box size={22} />}</div>
           <div><strong>{item.name}</strong><span>{catalogById[item.type].appliance ? 'Appliance' : catalogById[item.type].furniture ? 'Furniture' : 'Cabinet module'}</span></div>
-          <IconButton icon={Crosshair} label={cabinet.editing ? 'Focus cabinet' : 'Select in viewport'} size={15}
-            onClick={cabinet.editing ? cabinet.focus : () => select(item.id)} className="selected-indicator" />
+          <IconButton icon={Crosshair} label={focusLabel} title={focusLabel + ' (F)'} aria-keyshortcuts="F" size={15}
+            onClick={focusSelection} className="selected-indicator" />
         </div>
         {hasCabinetParts(catalogById[item.type]) && <div className="cabinet-actions">
           {(item.open || cabinet.components.some(part => part.openable)) && <button className="button secondary" type="button" aria-pressed={Boolean(item.open)} onClick={cabinet.toggleOpen}>
@@ -160,7 +161,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
             </div>
             {!catalogById[item.type].appliance && !catalogById[item.type].furniture && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
           </section>
-          <div className="inspect-actions"><button className="button secondary" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
+          <div className="inspect-actions"><button className="button secondary" title="Duplicate (Ctrl+C)" aria-keyshortcuts="Control+C Meta+C" onClick={duplicate}><Copy size={15} /> Duplicate</button><IconButton icon={Trash2} label="Delete selected object" className="delete-button" onClick={remove} /></div>
         </>}
       </>}
       {mode === 'Object' && !item && <div className="inspector-empty"><Box size={25} /><h3>No object selected</h3><p>Choose a model in the viewport or from the objects below.</p></div>}
@@ -447,11 +448,21 @@ function App() {
   }
 
   function duplicate() {
-    if (!item) return;
-    const next = makeItem(item.type, { ...item, id: crypto.randomUUID(), x: Math.min(item.x + 250, project.room.width / 2), z: Math.min(item.z + 250, project.room.depth / 2) });
-    updateProject({ ...project, items: [...project.items, next] });
+    const current = projectRef.current;
+    const original = current.items.find(entry => entry.id === selected);
+    if (!original) return;
+    const next = makeItem(original.type, {
+      ...original, id: crypto.randomUUID(),
+      x: Math.min(original.x + 250, current.room.width / 2),
+      z: Math.min(original.z + 250, current.room.depth / 2),
+    });
+    updateProject({ ...current, items: [...current.items, next] });
     select(next.id);
     setTool('move');
+  }
+
+  function focusSelection() {
+    viewport.current?.frameSelection();
   }
 
   function remove() {
@@ -521,12 +532,19 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (event.target.closest?.('input, select, textarea, [contenteditable="true"]') || dialog) return;
+      if (dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
-      if ((event.metaKey || event.ctrlKey) && key === 's') { event.preventDefault(); save(); return; }
-      if ((event.metaKey || event.ctrlKey) && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
-      if ((event.metaKey || event.ctrlKey) && key === 'y') { event.preventDefault(); redo(); return; }
-      if (section !== 'Design' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const command = event.metaKey || event.ctrlKey;
+      if (command && key === 's') { event.preventDefault(); save(); return; }
+      if (command && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
+      if (command && key === 'y') { event.preventDefault(); redo(); return; }
+      if (section !== 'Design' || event.altKey) return;
+      if (command && key === 'c' && !event.shiftKey && item && !editingParts && window.getSelection()?.isCollapsed !== false) {
+        event.preventDefault();
+        if (!event.repeat) duplicate();
+        return;
+      }
+      if (command) return;
       if (event.code === 'Space' && item && !editingParts) {
         if (event.target.closest?.('button:focus-visible, a:focus-visible')) return;
         event.preventDefault();
@@ -538,7 +556,7 @@ function App() {
       if (key === 'm') chooseTool('move');
       if (key === 'h') chooseTool('pan');
       if (key === 'r' && view === '3D') chooseTool('orbit');
-      if (key === 'f') viewport.current?.reset();
+      if (key === 'f' && !event.repeat) focusSelection();
       if (key === 'escape') {
         if (editingParts) setPartEdit(null);
         else select(null);
@@ -583,9 +601,8 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
+        <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} cabinet={{
           editing: editingParts, components, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
-          focus: () => viewport.current?.frameCabinet(),
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
         }} />
       </div>
@@ -656,7 +673,7 @@ function App() {
       </div>}
     </Modal>}
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
-      <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Rotate selected model 45°', 'Space'], ['Pan', 'H'], ['Orbit', 'R'], ['Fit room', 'F'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Right-drag to orbit and scroll to zoom.</p>
+      <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Rotate selected model 45°', 'Space'], ['Pan', 'H'], ['Orbit', 'R'], ['Focus selection', 'F'], ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Right-drag to orbit and scroll to zoom.</p>
     </Modal>}
   </div>;
 }

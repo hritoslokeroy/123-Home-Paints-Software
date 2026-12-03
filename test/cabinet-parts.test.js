@@ -37,3 +37,36 @@ test('drawers carry their box pieces as they extend', () => {
   assert.equal(boxSide.parent, 'drawer-1');
   assert.deepEqual(boxSide, closed.find(part => part.id === 'drawer-1-left'));
 });
+
+test('lower cabinet doors and drawer fascias have flat fronts and aluminium edge pulls', () => {
+  for (const type of ['base', 'drawer', 'sink', 'island', 'console']) {
+    const parts = cabinetParts(makeItem(type, { width: 850 }), catalogById[type]);
+    const fronts = parts.filter(part => part.cut?.[0] === 'Door' || part.cut?.[0] === 'Drawer front');
+    const handles = parts.filter(part => part.id.endsWith('-handle'));
+    assert.ok(fronts.length > 0, type);
+    assert.equal(handles.length, fronts.length, type);
+    for (const front of fronts) {
+      const handle = handles.find(part => part.parent === front.id);
+      assert.equal(front.style, 'slab', type);
+      assert.equal(handle?.style, 'g-profile', type);
+      assert.equal(handle.position[1], front.size[1] / 2, type);
+      assert.equal(handle.length, front.size[0] - 4, type);
+    }
+  }
+});
+
+test('the lower pantry pull is an aluminium extrusion attached to a plain door', () => {
+  const item = makeItem('tall', { finish: 'ivory', open: true });
+  const model = buildModel(item);
+  try {
+    const door = model.getObjectByName('door-1-1');
+    assert.equal(door.children.filter(child => child.isMesh).length, 1);
+    const profile = model.getObjectByName('door-1-1-handle');
+    assert.equal(profile.parent, door);
+    assert.equal(profile.children[0].geometry.type, 'ExtrudeGeometry');
+    assert.ok(profile.children[0].material.metalness > 0.6);
+    assert.equal(model.getObjectByName('door-2-1').children.filter(child => child.isMesh).length, 1);
+  } finally {
+    disposeModel(model);
+  }
+});
