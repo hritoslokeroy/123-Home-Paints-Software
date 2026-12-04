@@ -5,33 +5,56 @@ import {
 import demoUrl from './demo-room.webp';
 import workerEngine from './painting.worker.js?worker&url';
 import { acceptedPhotos, maxPhotoBytes, wallReference } from './photo.js';
-import { colourFamilies, demoColour, paintColours } from './palette.js';
+import { demoColour, paintPalettes } from './palette.js';
 import { PhotoCanvas } from './PhotoCanvas.jsx';
 import './painting.css';
 
 function ColourLibrary({ selected, choose }) {
-  const [family, setFamily] = useState('All');
+  const [palette, setPalette] = useState(paintPalettes[0]);
+  const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
-  const search = query.trim().toLowerCase();
-  const visible = paintColours.filter(colour => (family === 'All' || colour.family === family)
-    && `${colour.name} ${colour.hex}`.toLowerCase().includes(search));
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const visible = palette.groups.filter(section => !group || section.name === group).map(section => ({
+    ...section,
+    shades: section.shades.filter(shade => {
+      const label = `${shade.name} ${shade.code} ${shade.code.replaceAll(' ', '')} ${shade.hex}`.toLowerCase();
+      return terms.every(term => label.includes(term));
+    }),
+  })).filter(section => section.shades.length);
 
-  return <aside className="paint-library" aria-label="Colour library">
-    <div className="paint-library-head"><div className="paint-pencil"><Palette size={19} /></div><h2>Colour library</h2></div>
-    <label className="paint-search"><Search size={16} /><input type="search" aria-label="Search paint colours" placeholder="Search colours or hex codes"
+  return <aside className="paint-library" aria-label="Asian Paints colour library">
+    <div className="paint-library-head"><div className="paint-pencil"><Palette size={19} /></div>
+      <div><h2>Asian Paints</h2><p>Colour library</p></div>
+    </div>
+    <div className="paint-collections" role="group" aria-label="Asian Paints shade cards">
+      {paintPalettes.map(card => <button type="button" key={card.id} aria-pressed={palette.id === card.id}
+        onClick={() => { setPalette(card); setGroup(''); }}>{card.name}</button>)}
+    </div>
+    <label className="paint-search"><Search size={16} /><input type="search" aria-label="Search paint colours" placeholder="Search shade name or code"
       value={query} onChange={event => setQuery(event.target.value)} /></label>
-    <div className="paint-families" aria-label="Colour families">{colourFamilies.map(name => <button type="button" key={name}
-      aria-pressed={family === name} onClick={() => setFamily(name)}>{name}</button>)}</div>
-    <div className="paint-swatches">
-      {visible.length ? <div className="paint-swatches-grid">{visible.map(colour => <button type="button" key={colour.hex}
-        className="paint-swatch" aria-label={colour.name} aria-pressed={selected?.hex === colour.hex} title={`${colour.name} ${colour.hex}`}
-        style={{ '--paint-colour': colour.hex }} onClick={() => choose(colour)}>{selected?.hex === colour.hex && <span><Check size={15} /></span>}</button>)}</div>
-        : <p className="paint-no-colours">No colours match your search.</p>}
+    <label className="paint-group"><select aria-label="Shade group" value={group} onChange={event => setGroup(event.target.value)}>
+      <option value="">All shades</option>
+      {palette.groups.map(section => <option key={section.name} value={section.name}>{section.name}</option>)}
+    </select></label>
+    <div className="paint-swatches" key={`${palette.id}/${group}`}>
+      {visible.length ? visible.map(section => <section className="paint-shade-group" key={section.name}>
+        {!group && <h3>{section.name}</h3>}
+        <div className="paint-swatches-grid">{section.shades.map(shade => {
+          const isSelected = selected?.id === shade.id;
+          return <button type="button" key={shade.id} className="paint-swatch" aria-pressed={isSelected}
+            title={`${shade.name} · ${shade.code} · ${shade.hex}`} onClick={() => choose(shade)}>
+            <span className="paint-swatch-chip" style={{ background: shade.hex }}>
+              {isSelected && <span className="paint-swatch-check"><Check size={14} /></span>}
+            </span>
+            <span className="paint-swatch-name">{shade.name}</span><span className="paint-swatch-code">{shade.code}</span>
+          </button>;
+        })}</div>
+      </section>) : <p className="paint-no-colours">No shades match your search.</p>}
     </div>
     <div className="paint-library-foot">
       {selected && <div className="paint-selected"><span className="paint-selected-chip" style={{ background: selected.hex }} />
-        <div><strong>{selected.name}</strong><span>{selected.hex}</span></div></div>}
-      <label className="paint-custom"><input type="color" aria-label="Custom colour" value={selected?.hex ?? '#a6b593'}
+        <div><strong>{selected.name}</strong><span>{selected.code ? `${selected.code} · ${selected.palette} · ` : ''}{selected.hex}</span></div></div>}
+      <label className="paint-custom"><input type="color" aria-label="Custom colour" value={selected?.hex ?? demoColour.hex}
         onChange={event => choose({ name: 'Custom colour', hex: event.target.value.toUpperCase() })} /><span>Custom colour</span></label>
     </div>
   </aside>;
@@ -134,7 +157,7 @@ export default function PaintingStudio({ backLabel, onBack }) {
     resetMask();
     setPhoto(null);
     setMask(null);
-    if (demo) setSelected(demoColour);
+    if (demo && !selected) setSelected(demoColour);
     setStatus('opening');
     setMessage('');
     request({ type: 'open', id, file });

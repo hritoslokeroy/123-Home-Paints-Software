@@ -38,25 +38,34 @@
 .paint-workbench, .paint-library { min-width: 0; min-height: 0; border-radius: 15px; background: #fff; border: 1px solid var(--paint-line); }
 .paint-workbench { display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .paint-library { display: flex; flex-direction: column; overflow: hidden; }
-.paint-library-head { display: flex; align-items: center; gap: 10px; padding: 17px 16px 11px; }
+.paint-library-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; }
 .paint-pencil { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #3855a0; background: #edf1fc; }
 .paint-library h2 { font: 800 16px 'Manrope Variable', sans-serif; letter-spacing: -.025em; }
-.paint-search { height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 10px; margin: 0 16px 12px; flex: 0 0 auto; border: 1px solid var(--paint-line); background: #f7f9fd; border-radius: 8px; color: #63718e; }
+.paint-library-head p { margin: 2px 0 0; font-size: 11px; color: var(--paint-muted); }
+.paint-collections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; flex: 0 0 auto; margin: 0 16px 10px; padding: 3px; border: 1px solid var(--paint-line); border-radius: 8px; background: #f3f6fc; }
+.paint-collections button { min-height: 29px; border-radius: 5px; background: transparent; color: #52627f; font-size: 12px; font-weight: 750; }
+.paint-collections button:hover { color: #254792; background: #e7efff; }
+.paint-collections button[aria-pressed="true"] { color: #254792; background: #fff; box-shadow: 0 1px 3px #293e6926; }
+.paint-search { height: 37px; display: flex; align-items: center; gap: 8px; padding: 0 10px; margin: 0 16px 8px; flex: 0 0 auto; border: 1px solid var(--paint-line); background: #f7f9fd; border-radius: 8px; color: #63718e; }
 .paint-search:focus-within { border-color: #7a98dd; }
 .paint-search input { min-width: 0; width: 100%; background: transparent; border: 0; font-size: 12px; color: var(--paint-ink); outline: 0 !important; }
-.paint-families { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 5px; padding: 0 16px 12px; border-bottom: 1px solid #eaf0f7; }
-.paint-families button { min-height: 27px; background: #f4f6fb; border: 1px solid #e9edf6; color: #52627f; border-radius: 6px; padding: 0 7px; font-size: 11px; font-weight: 700; }
-.paint-families button:hover, .paint-families button[aria-pressed="true"] { color: #254792; background: #e7efff; border-color: #cddcfa; }
+.paint-group { flex: 0 0 auto; padding: 0 16px 12px; border-bottom: 1px solid #eaf0f7; }
+.paint-group select { width: 100%; min-height: 32px; border: 1px solid var(--paint-line); border-radius: 7px; padding: 0 8px; background: #f7f9fd; color: #52627f; font-size: 12px; }
 .paint-swatches { flex: 1; overflow: auto; padding: 12px 16px; scrollbar-width: thin; }
-.paint-swatches-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
-.paint-swatch { height: clamp(34px, 5.3vh, 52px); display: grid; place-items: center; border: 1px solid #29375216; border-radius: 7px; padding: 0; background: var(--paint-colour); }
-.paint-swatch:hover { box-shadow: inset 0 0 0 2px #fff9, inset 0 0 0 3px #29375238; }
-.paint-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 3px #3456ab; }
-.paint-swatch span { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; color: #283755; background: #ffffffda; }
+.paint-shade-group + .paint-shade-group { margin-top: 18px; }
+.paint-shade-group h3 { margin: 0 0 8px; color: #455573; font-size: 11px; font-weight: 780; }
+.paint-swatches-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.paint-swatch { display: grid; grid-template-rows: 38px 1fr auto; gap: 3px; min-width: 0; border: 1px solid var(--paint-line); border-radius: 7px; padding: 3px 3px 5px; background: #fff; color: var(--paint-ink); text-align: left; }
+.paint-swatch:hover { border-color: #9baed9; background: #f7f9fe; }
+.paint-swatch[aria-pressed="true"] { border-color: var(--paint-accent); box-shadow: 0 0 0 1px var(--paint-accent); }
+.paint-swatch-chip { width: 100%; display: grid; place-items: center; border: 1px solid #29375216; border-radius: 4px; }
+.paint-swatch-check { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: #283755; background: #ffffffda; }
+.paint-swatch-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-inline: 2px; font-size: 11px; font-weight: 680; line-height: 1.2; }
+.paint-swatch-code { margin-inline: 2px; color: var(--paint-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.05; }
 .paint-no-colours { color: var(--paint-muted); font-size: 13px; margin: 0; }
 .paint-library-foot { border-top: 1px solid #eaf0f7; padding: 12px 16px 15px; display: grid; gap: 10px; }
 .paint-selected { display: flex; align-items: center; gap: 10px; border: 1px solid var(--paint-line); background: #f8fafd; padding: 8px; border-radius: 9px; }
-.paint-selected-chip { height: 36px; width: 36px; border-radius: 6px; border: 1px solid #29375218; }
+.paint-selected-chip { height: 36px; flex: 0 0 36px; border-radius: 6px; border: 1px solid #29375218; }
 .paint-selected strong, .paint-selected div span { display: block; }
 .paint-selected strong { font-size: 12px; }
 .paint-selected div span { color: var(--paint-muted); font-size: 11px; letter-spacing: .025em; margin-top: 2px; }
@@ -116,7 +125,8 @@
   .paint-layout { grid-template-columns: minmax(0, 1fr); }
   .paint-workbench { min-height: 560px; }
   .paint-library { min-height: 380px; }
-  .paint-swatches-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .paint-swatches { max-height: 440px; }
+  .paint-swatches-grid { grid-template-columns: repeat(auto-fill, minmax(75px, 1fr)); }
 }
 @media (max-width: 520px) {
   .paint-header { grid-template-columns: minmax(0, 1fr) auto; }
@@ -126,5 +136,4 @@
   .paint-workbench { min-height: 520px; }
   .paint-welcome-content { padding: 20px; }
   .paint-welcome-image img { max-height: 245px; }
-  .paint-swatches-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
