@@ -120,7 +120,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
 
   useEffect(() => {
     function shortcuts(event) {
-      if (form || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (form || event.isComposing || event.target.closest?.('dialog, input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
       if (event.metaKey || event.ctrlKey) {
         if (key === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo(); }

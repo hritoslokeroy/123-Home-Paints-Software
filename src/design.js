@@ -1,7 +1,9 @@
 import { cabinetParts, hasCabinetParts } from './cabinet-parts.js';
+import { laminateCollections } from './laminates.js';
 import { graniteMaterials } from './surface-options.js';
 
-export const finishes = [
+// Existing projects and cabinet templates still refer to these finish IDs.
+const templateFinishes = [
   { id: 'olive', name: 'Olive Green', color: '#656d55', kind: 'paint' },
   { id: 'oak', name: 'Natural Oak', color: '#ad7d56', kind: 'wood' },
   { id: 'ivory', name: 'Warm Ivory', color: '#e6ddca', kind: 'paint' },
@@ -51,7 +53,9 @@ export const catalog = [
 ];
 
 export const catalogById = Object.fromEntries(catalog.map(item => [item.id, item]));
-export const finishById = Object.fromEntries(finishes.map(item => [item.id, item]));
+export const finishById = Object.fromEntries([
+  ...templateFinishes, ...laminateCollections.flatMap(collection => collection.finishes),
+].map(item => [item.id, item]));
 export const defaultRoom = { width: 5200, depth: 4100, height: 2670, flooring: 'oak' };
 
 export function makeItem(type, overrides = {}) {

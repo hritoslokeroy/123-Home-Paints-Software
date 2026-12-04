@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cabinetParts } from '../src/cabinet-parts.js';
-import { applyCabinetParameters, catalogById, cutCsv, cutParts, emptyProject, makeItem } from '../src/design.js';
+import { applyCabinetParameters, catalogById, cutCsv, cutParts, emptyProject, finishById, makeItem } from '../src/design.js';
 import { createCabinetPreset, loadModelLibrary } from '../src/model-library.js';
 import { buildModel, disposeModel } from '../src/models.js';
 import { parseProjectFile, serializeProject } from '../src/project-file.js';
@@ -63,4 +63,29 @@ test('project exports and saved cabinets retain their applied parameters', () =>
   const custom = [createCabinetPreset(item, 'Main upper cabinet', 'Wall')];
   const library = loadModelLibrary({ getItem: () => JSON.stringify({ custom }) });
   assert.deepEqual(library.custom[0].item.cabinetOptions, item.cabinetOptions);
+});
+
+test('catalogue laminate codes survive project and preset export and appear in the cut list', () => {
+  const externalFinish = 'century-80236-dw';
+  const internalFinish = 'virgo-1609-hg';
+  const acrylic = 'acrylic-g-43';
+  const cabinetParameters = { externalFinish, internalFinish, plyThickness: 16 };
+  const cabinet = applyCabinetParameters(makeItem('base'), cabinetParameters);
+  const filler = applyCabinetParameters(makeItem('vertical-plywood-filler'), { externalFinish: acrylic });
+  const project = { ...emptyProject('Laminate kitchen'), items: [cabinet, filler], cabinetParameters };
+
+  const loaded = parseProjectFile(serializeProject(project));
+  assert.deepEqual(loaded, project);
+  const parts = cutParts(loaded.items);
+  assert.equal(parts.find(part => part.part === 'Door').externalFinish, finishById[externalFinish].name);
+  assert.equal(parts.find(part => part.part === 'Shelf').internalFinish, finishById[internalFinish].name);
+  assert.equal(parts.find(part => part.id === filler.id).externalFinish, finishById[acrylic].name);
+  const csv = cutCsv(parts);
+  assert.match(csv, /Century · 80236 DW · Slate Grey/);
+  assert.match(csv, /Virgo · 1609 HG · Off White/);
+  assert.match(csv, /Acrylic · G-43/);
+
+  const preset = createCabinetPreset(cabinet, 'Laminate base', 'Base', 'FULL');
+  const library = loadModelLibrary({ getItem: () => JSON.stringify({ custom: [preset] }) });
+  assert.deepEqual(library.custom[0].item.cabinetOptions, cabinet.cabinetOptions);
 });

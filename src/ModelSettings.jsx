@@ -1,7 +1,8 @@
-import { Box, Check, Crosshair, DoorClosed, DoorOpen, Layers3, Plus, Trash2 } from 'lucide-react';
+import { Box, Crosshair, DoorClosed, DoorOpen, Layers3, Plus, Trash2 } from 'lucide-react';
 import { drawerRatioLimit, hasCabinetParts, partDimensionLimits, partOffset, partOffsetLimit } from './cabinet-parts.js';
-import { catalogById, finishById, finishes } from './design.js';
+import { catalogById } from './design.js';
 import { FinishSelect, IconButton, NumberField, sizeFields } from './EditorFields.jsx';
+import { LaminateSelect } from './LaminateSelect.jsx';
 import {
   canFitCountertop, countertopMaterials, countertopOverhangLimit, countertopSettings, graniteMaterials, maxCountertopThickness, minCountertopThickness, sinkEnabled,
 } from './surface-options.js';
@@ -102,12 +103,12 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
   const ratios = item.drawerRatios ?? template.drawerRatios;
   const cabinetModule = hasCabinetParts(template);
   const panel = template.panelCutAxes;
-  const external = item.cabinetOptions?.externalFinish;
-  const activeFinish = external ?? item.finish;
+  const hasExterior = cabinetModule || template.category === 'Filler';
+  const activeFinish = item.cabinetOptions?.externalFinish ?? (panel ? undefined : item.finish);
   const focusLabel = cabinetModule ? 'Focus cabinet' : 'Focus selected object';
 
-  function setFinish(finish) {
-    updateItem(item.id, external ? { cabinetOptions: { ...item.cabinetOptions, externalFinish: finish } } : { finish });
+  function setCabinetFinish(field, value) {
+    updateItem(item.id, { cabinetOptions: { ...item.cabinetOptions, [field]: value } });
   }
 
   return <>
@@ -155,10 +156,12 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
         <FinishSelect label="Granite material" options={graniteMaterials} value={item.granite ?? template.granite}
           onChange={granite => updateItem(item.id, { granite })} />
       </section>}
-      {!panel && <section className="inspect-section finish-section">
-        <h3>{external ? 'External finish' : 'Finish'}</h3>
-        <p className="finish-name">{finishById[activeFinish].name}</p>
-        <div className="swatches">{finishes.map(finish => <button key={finish.id} aria-label={finish.name} aria-pressed={activeFinish === finish.id} title={finish.name} className={`swatch ${finish.kind} ${activeFinish === finish.id ? 'active' : ''}`} style={{ '--swatch': finish.color }} onClick={() => setFinish(finish.id)}>{activeFinish === finish.id && <Check size={15} />}</button>)}</div>
+      {(!panel || hasExterior) && <section className="inspect-section finish-section">
+        <h3>Laminates</h3>
+        <LaminateSelect label={hasExterior ? 'External finish' : 'Finish'} value={activeFinish}
+          onChange={finish => hasExterior ? setCabinetFinish('externalFinish', finish) : updateItem(item.id, { finish })} />
+        {cabinetModule && <LaminateSelect label="Internal finish" value={item.cabinetOptions?.internalFinish}
+          onChange={finish => setCabinetFinish('internalFinish', finish)} />}
       </section>}
       {children}
     </>}

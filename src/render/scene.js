@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { buildModel, buildRoom, disposeModel, renderGeometry } from '../models.js';
+import { buildModel, buildRoom, disposeModel, prepareLaminateTextures, renderGeometry } from '../models.js';
 import { insideRoom, wallIsVisible } from '../viewport-math.js';
 import { addArchitecturalFixtures, areaLight, litSurface, underCabinetLights } from './fixtures.js';
 import { surfaceDetails } from './materials.js';
@@ -128,6 +128,7 @@ function packMeshes(group, evening) {
 
 export async function buildRenderScene(project, camera, lighting) {
   const { room, staged, items } = project;
+  await prepareLaminateTextures(items);
   const evening = lighting === 'Soft evening';
   const architectural = lighting === 'Architectural' && !camera.plan;
   const studio = new T.Group();

@@ -172,12 +172,30 @@ h1, h2, h3, p { margin: 0; }
 .number-input input { color: #343028; text-align: left; border: 0; min-width: 0; width: 100%; font-size: 11px; font-weight: 760; outline: 0; background: transparent; appearance: textfield; padding: 0; }
 .number-input input::-webkit-inner-spin-button, .number-input input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .number-input input:focus-visible { outline: none; }
-.finish-section h3 { margin-bottom: 7px; }
-.finish-name { color: #777062; font-size: 11px; }
-.swatches { display: flex; gap: 9px; margin-top: 10px; }
-.swatch { padding: 0; display: grid; place-items: center; width: 31px; height: 31px; background: var(--swatch); color: white; border-radius: 6px; box-shadow: inset 0 0 0 1px #77634c33; }
-.swatch.wood { background-image: repeating-linear-gradient(89deg, transparent, #3f28192d 6%, transparent 9%, #e6bb8238 20%, transparent 24%); }
-.swatch:hover, .swatch.active { outline: 1px solid #a95b39; outline-offset: 2px; }
+.laminate-field { display: grid; align-content: start; gap: 5px; min-width: 0; color: #5e5547; font-size: 12px; font-weight: 700; }
+.laminate-field + .laminate-field { margin-top: 10px; }
+.parameter-grid .laminate-field { margin-top: 0; }
+.laminate-trigger { min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 37px; padding: 5px 7px; border: 1px solid #e6dfd2; border-radius: 6px; background: #f9f6ee; text-align: left; font-size: 11px; }
+.laminate-trigger:hover { border-color: #caab94; background: #f5eee5; }
+.laminate-trigger > span:not(.laminate-icon) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.laminate-icon { width: 25px; height: 23px; flex: 0 0 25px; border: 1px solid #3b2a1c24; border-radius: 4px; }
+.laminate-library { display: grid; gap: 11px; }
+.laminate-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 3px; border: 1px solid #e8dfd0; border-radius: 8px; background: #f3ede3; }
+.laminate-tabs button { min-height: 33px; border-radius: 5px; background: transparent; color: #6f675a; font-size: 12px; font-weight: 750; }
+.laminate-tabs button:hover { color: var(--accent); }
+.laminate-tabs button[aria-pressed="true"] { color: var(--accent-deep); background: #fffdf9; box-shadow: 0 1px 4px #50361a1c; }
+.laminate-search { display: flex; align-items: center; gap: 8px; padding: 0 9px; border: 1px solid #e4daca; border-radius: 7px; background: #faf7f0; color: #766a5a; }
+.laminate-search:focus-within { border-color: #b76545; }
+.laminate-search input { width: 100%; min-height: 36px; background: transparent; border: 0; color: var(--ink); outline: 0; font-size: 13px; }
+.laminate-search input:focus-visible { outline: 0; }
+.laminate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(114px, 1fr)); align-content: start; gap: 8px; height: min(49vh, 454px); overflow: auto; padding: 3px; scrollbar-width: thin; }
+.laminate-card { display: grid; align-content: start; min-width: 0; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 7px; background: #fffdfa; color: var(--ink); text-align: left; }
+.laminate-card:hover, .laminate-card[aria-pressed="true"] { border-color: #b66d4b; background: #fdf5ea; }
+.laminate-chip { height: 71px; display: grid; place-items: center; border: 1px solid #3b2a1c24; border-radius: 4px; }
+.laminate-chip svg { box-sizing: content-box; padding: 4px; border-radius: 50%; color: var(--accent-deep); background: #fffaf1; }
+.laminate-card strong { padding: 0 2px; font-size: 11px; line-height: 1.3; }
+.laminate-card small { padding: 0 2px; color: var(--muted); font-size: 10px; }
+.laminate-empty { grid-column: 1 / -1; padding: 12px 4px; color: var(--muted); font-size: 13px; }
 .board-field { width: 50%; margin-top: 11px; padding-right: 4px; }
 .inspect-actions { padding: 13px 15px; display: grid; gap: 7px; grid-template-columns: 1fr 37px; border-bottom: 1px solid var(--line); }
 .inspect-actions .button { font-size: 11px; min-height: 33px; }

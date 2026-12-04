@@ -2,12 +2,15 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { catalogById, finishById } from './design.js';
 import { cabinetParts, partOffset } from './cabinet-parts.js';
+import { laminateAssetUrl, laminateTileSize } from './laminates.js';
 import { beamFootprint, fittedWindow, perimeterWalls, roomStructure, roomWindows, windowTemplates } from './room-structure.js';
 import { countertopMaterials, floorMaterials, wallTileLayouts, wallTileSettings, wallTileTextures } from './surface-options.js';
 import { modelEuler } from './viewport-math.js';
 
 const materials = new Map();
 const textures = new Map();
+const laminateAtlases = new Map();
+const laminateLoads = new Map();
 const unitBox = new T.BoxGeometry();
 const finishedBoxes = new Map();
 const roundedBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.025);
@@ -85,10 +88,62 @@ function wood(finish) {
 
 function finishMaterial(id) {
   const finish = finishById[id];
+  if (finish.kind === 'laminate') {
+    if (!materials.has(id)) materials.set(id, new T.MeshStandardMaterial({ color: finish.color, roughness: finish.roughness }));
+    return materials.get(id);
+  }
   if (finish.kind === 'wood') return wood(id);
   const material = standard(finish.color, 0.59);
   material.userData.renderSurface = 'satin';
   return material;
+}
+
+function loadLaminateAtlas(file) {
+  if (!laminateAtlases.has(file)) {
+    const request = fetch(new URL(laminateAssetUrl(file), globalThis.location.href)).then(async response => {
+      if (!response.ok) throw new Error('A bundled laminate image could not be opened.');
+      return createImageBitmap(await response.blob());
+    }).catch(error => {
+      laminateAtlases.delete(file);
+      throw error;
+    });
+    laminateAtlases.set(file, request);
+  }
+  return laminateAtlases.get(file);
+}
+
+export async function prepareLaminateTextures(items) {
+  const ids = new Set();
+  for (const item of items) {
+    ids.add(item.finish);
+    ids.add(item.cabinetOptions?.internalFinish);
+    ids.add(item.cabinetOptions?.externalFinish);
+  }
+  const pending = [];
+  for (const id of ids) {
+    const preview = finishById[id]?.preview;
+    if (!preview) continue;
+    if (!laminateLoads.has(id)) {
+      const task = loadLaminateAtlas(preview.file).then(atlas => {
+        const size = laminateTileSize;
+        const canvas = textureCanvas(size, size);
+        canvas.getContext('2d').drawImage(atlas, preview.column * size, preview.row * size, size, size, 0, 0, size, size);
+        const map = new T.CanvasTexture(canvas);
+        map.colorSpace = T.SRGBColorSpace;
+        map.anisotropy = 4;
+        const material = finishMaterial(id);
+        material.color.set(0xffffff);
+        material.map = map;
+        material.needsUpdate = true;
+      }).catch(error => {
+        laminateLoads.delete(id);
+        throw error;
+      });
+      laminateLoads.set(id, task);
+    }
+    pending.push(laminateLoads.get(id));
+  }
+  await Promise.all(pending);
 }
 
 function finishedBox(exteriorFace) {

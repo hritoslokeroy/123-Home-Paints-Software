@@ -228,14 +228,15 @@ function App() {
     if (!kitchen) return;
     const missing = availableModels.filter(entry => !thumbnails[entry.id]);
     if (!missing.length) return;
-    const timer = setTimeout(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
       try {
-        const previews = createThumbnails(missing);
-        setThumbnails(existing => ({ ...existing, ...previews }));
+        const previews = await createThumbnails(missing);
+        if (!cancelled) setThumbnails(existing => ({ ...existing, ...previews }));
       }
       catch { /* The catalog keeps its icons when WebGL is unavailable. */ }
     }, 100);
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [kitchen, availableModels, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
 
@@ -625,7 +626,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (paintingOpen || maker || projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (paintingOpen || maker || projectsPage || dialog || event.isComposing || event.target.closest?.('dialog, input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       if (command && key === 's') { event.preventDefault(); save(); return; }

@@ -78,7 +78,7 @@ function ProjectPlan({ project }) {
       ctx.save();
       ctx.translate(item.x, item.z);
       ctx.rotate(-item.rotation * Math.PI / 180);
-      ctx.fillStyle = finishById[item.finish]?.color ?? '#817864';
+      ctx.fillStyle = finishById[item.cabinetOptions?.externalFinish ?? item.finish]?.color ?? '#817864';
       ctx.fillRect(-item.width / 2, -item.depth / 2, item.width, item.depth);
       ctx.restore();
     }

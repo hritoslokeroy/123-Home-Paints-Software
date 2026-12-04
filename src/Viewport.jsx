@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { instantiateModel } from './model-library';
-import { buildModel, buildRoom, disposeModel } from './models';
+import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
 import { addModelEdges } from './viewport-edges';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
@@ -42,7 +42,9 @@ function rendererOptions(renderer) {
   renderer.toneMappingExposure = 0.98;
 }
 
-export function createThumbnails(entries) {
+export async function createThumbnails(entries) {
+  const models = entries.map(entry => instantiateModel(entry, { elevation: 0, open: Boolean(entry.baseSection) }));
+  await prepareLaminateTextures(models);
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   rendererOptions(renderer);
   renderer.setSize(200, 156, false);
@@ -50,8 +52,8 @@ export function createThumbnails(entries) {
   lightRig(scene);
   const camera = new T.OrthographicCamera(-1, 1, 0.78, -0.78, 0.01, 25);
   try {
-    return Object.fromEntries(entries.map(entry => {
-      const item = instantiateModel(entry, { elevation: 0, open: Boolean(entry.baseSection) });
+    return Object.fromEntries(entries.map((entry, index) => {
+      const item = models[index];
       const model = buildModel(item);
       scene.add(model);
       const center = new T.Vector3(0, item.height / 2000, 0);
@@ -423,6 +425,9 @@ export const Viewport = forwardRef(function Viewport({
         itemModels.set(item.id, { item, model });
         items.add(model);
       }
+      prepareLaminateTextures(next.values()).then(() => {
+        if (graphics.current === g) invalidate();
+      }).catch(error => console.warn(error.message));
       updateWireframe();
     }
     function updateWireframe() {

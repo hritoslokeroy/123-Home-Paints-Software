@@ -1,11 +1,9 @@
 import { useState } from 'react';
 import { defaultCabinetParameters, fabricationFields, lowerHandleOptions, upperHandleOptions } from './cabinet-options.js';
-import { finishById } from './design.js';
 import { FinishSelect, Modal } from './EditorFields.jsx';
+import { LaminateSelect } from './LaminateSelect.jsx';
 
 const choices = [
-  ['externalFinish', 'External Finish', finishById],
-  ['internalFinish', 'Internal Finish', finishById],
   ['upperHandle', 'Handle Upper', upperHandleOptions],
   ['lowerHandle', 'Handle Lower', lowerHandleOptions],
 ];
@@ -26,6 +24,10 @@ export function UniversalParameters({ current, onClose, onApply }) {
     <form className="modal-form universal-parameters" onSubmit={apply}>
       <p className="parameter-hint">Apply the selected values to cabinets and plywood fillers in this project. Blank fields keep their current settings.</p>
       <div className="parameter-grid parameter-finishes">
+        <LaminateSelect label="External Finish" value={draft.externalFinish} clearLabel="Keep current"
+          onChange={value => change('externalFinish', value)} />
+        <LaminateSelect label="Internal Finish" value={draft.internalFinish} clearLabel="Keep current"
+          onChange={value => change('internalFinish', value)} />
         {choices.map(([field, label, options]) => <FinishSelect key={field} label={label}
           options={{ '': { name: 'Keep current' }, ...options }} value={draft[field] ?? ''} onChange={value => change(field, value)} />)}
       </div>
