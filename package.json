@@ -1,7 +1,7 @@
 {
   "name": "123-home-visualizer",
   "productName": "123 Home Visualizer",
-  "version": "1.14.1",
+  "version": "1.14.2",
   "description": "Offline kitchen design and room painting visualizer",
   "private": true,
   "type": "module",

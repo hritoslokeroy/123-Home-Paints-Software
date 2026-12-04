@@ -9,24 +9,26 @@ import { demoColour, paintPalettes } from './palette.js';
 import { PhotoCanvas } from './PhotoCanvas.jsx';
 import './painting.css';
 
+const searchableText = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
 function ColourLibrary({ selected, choose }) {
   const [palette, setPalette] = useState(paintPalettes[0]);
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
-  const terms = query.toLowerCase().trim().split(/\s+/);
+  const terms = searchableText(query).trim().split(/\s+/);
   const visible = palette.groups.filter(section => !group || section.name === group).map(section => ({
     ...section,
     shades: section.shades.filter(shade => {
-      const label = `${shade.name} ${shade.code} ${shade.code.replaceAll(' ', '')} ${shade.hex}`.toLowerCase();
+      const label = searchableText(`${shade.name} ${shade.code} ${shade.code.replaceAll(' ', '')} ${shade.hex}`);
       return terms.every(term => label.includes(term));
     }),
   })).filter(section => section.shades.length);
 
-  return <aside className="paint-library" aria-label="Asian Paints colour library">
+  return <aside className="paint-library" aria-label="Shade Code colour library">
     <div className="paint-library-head"><div className="paint-pencil"><Palette size={19} /></div>
-      <div><h2>Asian Paints</h2><p>Colour library</p></div>
+      <div><h2>Shade Code</h2><p>Colour library</p></div>
     </div>
-    <div className="paint-collections" role="group" aria-label="Asian Paints shade cards">
+    <div className="paint-collections" role="group" aria-label="Shade cards">
       {paintPalettes.map(card => <button type="button" key={card.id} aria-pressed={palette.id === card.id}
         onClick={() => { setPalette(card); setGroup(''); }}>{card.name}</button>)}
     </div>

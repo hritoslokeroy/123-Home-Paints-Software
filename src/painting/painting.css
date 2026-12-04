@@ -42,7 +42,7 @@
 .paint-pencil { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #3855a0; background: #edf1fc; }
 .paint-library h2 { font: 800 16px 'Manrope Variable', sans-serif; letter-spacing: -.025em; }
 .paint-library-head p { margin: 2px 0 0; font-size: 11px; color: var(--paint-muted); }
-.paint-collections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; flex: 0 0 auto; margin: 0 16px 10px; padding: 3px; border: 1px solid var(--paint-line); border-radius: 8px; background: #f3f6fc; }
+.paint-collections { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; flex: 0 0 auto; margin: 0 16px 10px; padding: 3px; border: 1px solid var(--paint-line); border-radius: 8px; background: #f3f6fc; }
 .paint-collections button { min-height: 29px; border-radius: 5px; background: transparent; color: #52627f; font-size: 12px; font-weight: 750; }
 .paint-collections button:hover { color: #254792; background: #e7efff; }
 .paint-collections button[aria-pressed="true"] { color: #254792; background: #fff; box-shadow: 0 1px 3px #293e6926; }
