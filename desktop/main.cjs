@@ -10,24 +10,31 @@ const preferredGraphics = path.join(app.getPath('userData'), 'software-graphics'
 const softwareGraphics = existsSync(preferredGraphics);
 const maxProjectBytes = 8 * 1024 * 1024;
 const maxExportBytes = 24 * 1024 * 1024;
+const maxPhotoExportBytes = 128 * 1024 * 1024;
 const pngPrefix = 'data:image/png;base64,';
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const fileTypes = {
   project: { name: '123 Home Visualizer project', extensions: ['123hv'] },
   csv: { name: 'Cut list (CSV)', extensions: ['csv'] },
   png: { name: 'Render (PNG)', extensions: ['png'] },
+  'painted-photo': { name: 'Painted photo (PNG)', extensions: ['png'] },
 };
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.wasm': 'application/wasm',
+  '.tflite': 'application/octet-stream',
+  '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 const contentPolicy = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self'",
+  "connect-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -100,24 +107,29 @@ function registerFileDialogs() {
 
   ipcMain.handle('visualizer:save-file', async (event, kind, name, content) => {
     const window = trustedWindow(event);
-    if (!Object.hasOwn(fileTypes, kind) || typeof name !== 'string' || typeof content !== 'string') {
+    const isPhoto = kind === 'painted-photo';
+    if (!Object.hasOwn(fileTypes, kind) || typeof name !== 'string' || (isPhoto ? !(content instanceof Uint8Array) : typeof content !== 'string')) {
       throw new Error('Invalid export.');
     }
-    if (content.length > maxExportBytes * 2) throw new Error('The export is too large.');
+    const limit = isPhoto ? maxPhotoExportBytes : kind === 'project' ? maxProjectBytes : maxExportBytes;
+    if (content.length > (isPhoto ? limit : limit * 2)) throw new Error('The export is too large.');
     const filter = fileTypes[kind];
     const [extension] = filter.extensions;
     const suggestedName = name.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 90).replace(/^-+|-+$/g, '');
     const isReserved = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(suggestedName);
     const basename = !suggestedName || isReserved ? 'visualizer-' + kind : suggestedName;
     let bytes;
-    if (kind === 'png') {
+    if (isPhoto) {
+      bytes = Buffer.from(content.buffer, content.byteOffset, content.byteLength);
+      if (!bytes.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('Invalid PNG photo.');
+    } else if (kind === 'png') {
       if (!content.startsWith(pngPrefix)) throw new Error('Invalid PNG render.');
       bytes = Buffer.from(content.slice(pngPrefix.length), 'base64');
       if (!bytes.subarray(0, pngSignature.length).equals(pngSignature)) throw new Error('Invalid PNG render.');
     } else {
       bytes = Buffer.from(content, 'utf8');
     }
-    if (bytes.length > (kind === 'project' ? maxProjectBytes : maxExportBytes)) throw new Error('The export is too large.');
+    if (bytes.length > limit) throw new Error('The export is too large.');
     const result = await dialog.showSaveDialog(window, {
       title: kind === 'project' ? 'Export project file' : 'Save ' + filter.name,
       defaultPath: path.join(app.getPath('documents'), basename + '.' + extension),

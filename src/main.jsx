@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, Box, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Copy, Crosshair, Folder, Hand, Image, Layers3, Maximize, Minus,
-  MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Ruler, Settings2, SlidersHorizontal, Trash2, Undo2,
+  MousePointer2, Move, Orbit, Paintbrush, Plus, Redo2, RotateCw, Ruler, Settings2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
@@ -31,6 +31,7 @@ import {
 import { normalizeRotation } from './viewport-math';
 import './style.css';
 
+const PaintingStudio = lazy(() => import('./painting/PaintingStudio.jsx'));
 const storageKey = '123-home-visualizer:projects:v1';
 const desktop = window.visualizerDesktop;
 const storageUnavailable = desktop ? 'Local project storage is unavailable.' : 'Browser storage is unavailable.';
@@ -178,6 +179,7 @@ function App() {
   const [snap, setSnap] = useState(true);
   const [zoom, setZoom] = useState(100);
   const [section, setSection] = useState('Projects');
+  const [paintingOpen, setPaintingOpen] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [history, setHistory] = useState({ past: [], future: [] });
   const [dialog, setDialog] = useState(null);
@@ -623,7 +625,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (maker || projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (paintingOpen || maker || projectsPage || dialog || event.isComposing || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       if (command && key === 's') { event.preventDefault(); save(); return; }
@@ -675,11 +677,16 @@ function App() {
     wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
     onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
 
-  return <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : section === 'Design' ? ' design-app' : ''}`}>
+  const paintingButton = <button type="button" className="button secondary paint-entry" aria-label="Painting" onClick={() => setPaintingOpen(true)}>
+    <Paintbrush size={16} /><span>Painting</span>
+  </button>;
+
+  return <>{!paintingOpen && <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : section === 'Design' ? ' design-app' : ''}`}>
     <header className="topbar">
       <button className="brand" onClick={() => setSection('Projects')} title="My projects">
         <span className="brand-symbol"><Box size={22} strokeWidth={1.75} /></span><span><strong>123 Home</strong><small>VISUALIZER</small></span>
       </button>
+      {projectsPage && paintingButton}
       {!projectsPage && <>
         <div className="project-crumb">
           <button className="project-folder" aria-label="My projects" title="My projects" onClick={() => setSection('Projects')}><Folder size={16} /></button>
@@ -690,6 +697,7 @@ function App() {
         <div className="header-actions">
           <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
           <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
+          {paintingButton}
           {section === 'Design' && <button type="button" className="button secondary make-cabinet-button" onClick={makeCabinet}><Plus size={17} /> Make a Cabinet</button>}
           {roomSetup
             ? <button className="button primary kitchen-entry" onClick={enterKitchen}><Box size={17} /> Kitchen &amp; Furniture <ChevronRight size={16} /></button>
@@ -817,7 +825,13 @@ function App() {
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
       <div className="shortcuts">{[['Select', 'V'], ['Move selected model', 'M'], ['Rotate selected model 45°', 'Space'], ['Pan', 'H'], ['Orbit', 'R'], ['Focus selection', 'F'], ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selected model', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Right-drag to orbit and scroll to zoom.</p>
     </Modal>}
-  </div>;
+  </div>}
+  {paintingOpen !== null && <div hidden={!paintingOpen}>
+    <Suspense fallback={<div className="paint-loading" role="status">Opening Painting…</div>}>
+      <PaintingStudio backLabel={projectsPage ? 'My projects' : 'Back to project'} onBack={() => setPaintingOpen(false)} />
+    </Suspense>
+  </div>}
+  </>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
