@@ -1,13 +1,14 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { catalogById } from './design';
+import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
 import { addModelEdges } from './viewport-edges';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
 import { bindRoomInteractions } from './viewport-room-interactions';
-import { roomStructure } from './room-structure';
 import { insideRoom, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
 
 const minZoom = 0.45;
@@ -122,12 +123,11 @@ export const Viewport = forwardRef(function Viewport({
     const perspective = new T.PerspectiveCamera(46, 1, 0.05, 100);
     const plan = new T.OrthographicCamera(-1, 1, 1, -1, 0.05, 100);
     const controls = new OrbitControls(perspective, canvas);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.16;
+    controls.enableDamping = false;
     controls.minZoom = minZoom;
     controls.maxZoom = maxZoom;
     controls.mouseButtons.MIDDLE = T.MOUSE.PAN;
-    controls.mouseButtons.RIGHT = T.MOUSE.ROTATE;
+    controls.mouseButtons.RIGHT = T.MOUSE.PAN;
 
     lightRig(scene);
 
@@ -157,9 +157,18 @@ export const Viewport = forwardRef(function Viewport({
     outlineBox.dispose();
     roomOutline.visible = false;
     const planBeam = new T.MeshBasicMaterial({ color: '#a77250', transparent: true, opacity: 0.26, depthWrite: false });
-    scene.add(shell, items, selection, gizmos.root, ceilingOutline, roomOutline);
+    const endpointGeometry = new T.SphereGeometry(1, 12, 8);
+    const endpointMaterial = new T.MeshBasicMaterial({ color: '#b05936', depthTest: false, toneMapped: false });
+    const wallEnds = ['start', 'end'].map(endpoint => {
+      const mesh = new T.Mesh(endpointGeometry, endpointMaterial);
+      mesh.userData.endpoint = endpoint;
+      mesh.visible = false;
+      mesh.renderOrder = 15;
+      return mesh;
+    });
+    scene.add(shell, items, selection, gizmos.root, ceilingOutline, roomOutline, ...wallEnds);
     const g = {
-      renderer, camera: perspective, controls, items, selection, gizmos, ceilingOutline, roomParts: [], roomSlabs: [],
+      renderer, camera: perspective, controls, items, selection, gizmos, ceilingOutline, wallEnds, roomParts: [], roomSlabs: [],
       walls: [], partitions: [], pillars: [], planWindows: [], staging: [], pendants: [], beams: [],
       selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameSelection,
       updateSettings, rebuildRoom, rebuildItems, updateWireframe, updateSelection, recenterAfterResize,
@@ -173,69 +182,96 @@ export const Viewport = forwardRef(function Viewport({
     }
     function draw() {
       drawFrame = 0;
-      if (!roomInteractions.dragging) controls.update();
+      if (controls.enabled) controls.update();
       applyRoomVisibility(g.camera);
       g.camera.updateMatrixWorld();
-      layoutGizmos();
       layoutRoomOutline();
+      layoutGizmos();
       renderer.render(scene, g.camera);
     }
     function applyRoomVisibility(camera) {
       const isPlan = camera.isOrthographicCamera === true;
-      const { project: { room }, roomSetup } = props.current;
+      const { project: { room }, roomSetup, roomSelection } = props.current;
       const ceilingVisible = !isPlan && insideRoom(room, camera.position);
       items.visible = !roomSetup;
       for (const group of g.staging) group.visible = !roomSetup;
       selection.visible = !roomSetup;
-      ceilingOutline.visible = Boolean(roomSetup && g.ceiling && !isPlan && !ceilingVisible);
+      ceilingOutline.visible = Boolean(g.ceiling && !isPlan && !ceilingVisible && (roomSetup || roomSelection?.kind === 'ceiling'));
       if (g.ceiling) g.ceiling.visible = ceilingVisible;
       for (const beam of g.beams) {
-        beam.visible = !isPlan || roomSetup;
-        beam.material = isPlan && roomSetup ? planBeam : g.beamMaterial;
+        beam.visible = !isPlan || roomSetup || roomSelection?.kind === 'beams';
+        beam.material = isPlan ? planBeam : g.beamMaterial;
       }
-      for (const window of g.planWindows) window.visible = isPlan && roomSetup;
+      for (const window of g.planWindows) window.visible = isPlan;
       for (const fixture of g.pendants) fixture.visible = !isPlan && !roomSetup;
       for (const wall of g.walls) {
         wall.visible = wallIsVisible(wall.userData.wall, camera.position, isPlan);
       }
     }
-    function layoutRoomOutline() {
-      const { roomSetup, roomSelection, project: { room } } = props.current;
-      let target;
-      if (roomSetup && roomSelection?.kind === 'windows') {
-        const wall = g.walls.find(object => object.visible && object.userData.wall.id === roomSelection.id);
+    function roomTarget(onlyVisible = true) {
+      const { roomSelection } = props.current;
+      if (roomSelection?.kind === 'windows') {
+        const wall = g.walls.find(object => (!onlyVisible || object.visible) && object.userData.wall.id === roomSelection.id);
         const frame = wall?.getObjectByName('window-frame');
-        target = g.camera.isOrthographicCamera ? frame?.getObjectByName('plan-window') : frame;
-      } else if (roomSetup && roomSelection) {
-        target = g.roomParts.find(object => {
-          const { kind, id } = object.userData.structure;
-          return object.visible && kind === roomSelection.kind && id === roomSelection.id;
-        });
+        if (frame?.visible || !onlyVisible) return g.camera.isOrthographicCamera ? frame?.getObjectByName('plan-window') : frame;
       }
+      return g.roomParts.find(object => {
+        const { kind, id } = object.userData.structure;
+        return (!onlyVisible || object.visible) && kind === roomSelection?.kind && id === roomSelection.id;
+      });
+    }
+    function layoutRoomOutline() {
+      const { tool, roomSelection, project: { room } } = props.current;
+      const target = roomTarget();
       roomOutline.visible = Boolean(target);
+      for (const endpoint of wallEnds) endpoint.visible = false;
       if (!target) return;
       target.getWorldScale(roomOutline.scale);
       target.getWorldQuaternion(roomOutline.quaternion);
       if (target.userData.wall) {
-        const { axis, boundary, side } = target.userData.wall;
-        const thickness = roomStructure(room).wallThickness / 1000;
+        const { axis, boundary, side, center: across, extentStart, extentEnd, thickness } = target.userData.wall;
         const center = boundary + thickness * side / 2;
-        roomOutline.position.set(axis === 'x' ? center : 0, room.height / 2000, axis === 'z' ? center : 0);
+        roomOutline.position.set(axis === 'x' ? center : across, room.height / 2000, axis === 'z' ? center : across);
         target.localToWorld(roomOutline.position);
-        roomOutline.scale.multiply(new T.Vector3(axis === 'x' ? thickness : room.width / 1000, room.height / 1000,
-          axis === 'x' ? room.depth / 1000 + 2 * thickness : thickness));
+        roomOutline.scale.multiply(new T.Vector3(axis === 'x' ? thickness : extentEnd - extentStart, room.height / 1000,
+          axis === 'x' ? extentEnd - extentStart : thickness));
       } else {
         target.getWorldPosition(roomOutline.position);
         if (target.userData.windowSize) roomOutline.scale.multiply(new T.Vector3(...target.userData.windowSize));
       }
       roomOutline.scale.addScalar(0.01);
+      if (!['perimeter', 'partitions'].includes(roomSelection.kind) || !['select', 'structure', 'move'].includes(tool)) return;
+      const top = g.camera.isOrthographicCamera;
+      for (const endpoint of wallEnds) {
+        const end = endpoint.userData.endpoint;
+        const details = target.userData.wall;
+        if (details) {
+          const face = details.boundary - details.side * 0.018;
+          const height = room.height / 1000 * (top ? 1 : 0.57) + 0.02;
+          endpoint.position.set(details.axis === 'x' ? face : details[end], height, details.axis === 'z' ? face : details[end]);
+        } else endpoint.position.set(end === 'start' ? -0.5 : 0.5, top ? 0.51 : 0.07, 0);
+        target.localToWorld(endpoint.position);
+        const distance = -endpoint.position.clone().applyMatrix4(g.camera.matrixWorldInverse).z;
+        const height = top ? (g.camera.top - g.camera.bottom) / g.camera.zoom
+          : 2 * distance * Math.tan(T.MathUtils.degToRad(g.camera.getEffectiveFOV() / 2));
+        endpoint.scale.setScalar(height * 7 / Math.max(1, host.clientHeight));
+        endpoint.visible = distance > g.camera.near;
+        endpoint.userData.target = target;
+        endpoint.updateMatrixWorld(true);
+      }
     }
     function layoutGizmos() {
       const { selectedModel, selectedItem, partCenter, camera } = g;
-      const { tool, roomSetup } = props.current;
-      gizmos.root.visible = Boolean(selectedModel) && !roomSetup && (tool === 'move' || (tool === 'rotate' && !partCenter));
+      const { tool, roomSetup, roomSelection } = props.current;
+      const roomTargetForRotation = tool === 'rotate' && roomSelection && roomSelection.kind !== 'windows'
+        ? roomTarget(roomSelection.kind !== 'ceiling') : null;
+      g.rotatingRoom = roomTargetForRotation;
+      gizmos.root.visible = Boolean(roomTargetForRotation || (selectedModel && !roomSetup && (tool === 'move' || tool === 'rotate')));
       if (!gizmos.root.visible) return;
-      if (partCenter) {
+      if (roomTargetForRotation) {
+        if (roomOutline.visible) gizmos.root.position.copy(roomOutline.position);
+        else roomTargetForRotation.getWorldPosition(gizmos.root.position);
+      } else if (partCenter) {
         selectedModel.localToWorld(gizmos.root.position.copy(partCenter));
       } else {
         gizmos.root.position.copy(selectedModel.position);
@@ -253,10 +289,11 @@ export const Viewport = forwardRef(function Viewport({
       gizmos.move.visible = tool === 'move';
       gizmos.rotate.visible = tool === 'rotate';
       gizmos.move.scale.setScalar(83 * metersPerPixel);
-      const radius = Math.hypot(selectedItem.width, selectedItem.depth) / 2000 + 0.14;
+      const radius = roomTargetForRotation ? 59 * metersPerPixel
+        : partCenter ? g.partRadius : Math.hypot(selectedItem.width, selectedItem.depth) / 2000 + 0.14;
       gizmos.rotate.scale.setScalar(Math.max(radius, 51 * metersPerPixel));
       for (const arrow of gizmos.arrows) arrow.group.visible = arrow.label.visible = !isPlan || arrow.axis !== 'y';
-      for (const ring of gizmos.rings) ring.group.visible = !isPlan || ring.axis === 'y';
+      for (const ring of gizmos.rings) ring.group.visible = (!roomTargetForRotation && !isPlan) || ring.axis === 'y';
     }
     function reportZoom() {
       const ratio = g.camera.isPerspectiveCamera ? fittedDistance / controls.getDistance() : g.camera.zoom;
@@ -303,14 +340,13 @@ export const Viewport = forwardRef(function Viewport({
       controls.minPolarAngle = isPlan ? 0 : 0.12;
       controls.maxPolarAngle = isPlan ? 0 : Math.PI * 0.49;
       const { tool } = props.current;
-      const pans = tool === 'pan' || (tool === 'structure' && isPlan);
-      const orbits = (tool === 'orbit' || tool === 'structure') && !isPlan;
-      controls.mouseButtons.LEFT = pans ? T.MOUSE.PAN : orbits ? T.MOUSE.ROTATE : null;
-      controls.touches.ONE = pans ? T.TOUCH.PAN : orbits ? T.TOUCH.ROTATE : null;
+      const pans = tool === 'pan' || isPlan;
+      controls.mouseButtons.LEFT = pans ? T.MOUSE.PAN : T.MOUSE.ROTATE;
+      controls.touches.ONE = pans ? T.TOUCH.PAN : T.TOUCH.ROTATE;
       invalidate();
     }
-    const interactions = bindViewportInteractions(g, props);
     const roomInteractions = bindRoomInteractions(g, props);
+    const interactions = bindViewportInteractions(g, props, roomInteractions);
     function cancelInteraction() {
       interactions.cancel();
       roomInteractions.cancel();
@@ -342,27 +378,28 @@ export const Viewport = forwardRef(function Viewport({
       updateSettings();
       fit();
       controls.update();
-      controls.enableDamping = true;
       reportZoom();
     }
     function frameSelection(angled = false) {
-      const model = itemModels.get(props.current.selected)?.model;
+      const room = roomTarget(false);
+      const model = room ?? itemModels.get(props.current.selected)?.model;
       if (!model) {
         frame();
         return;
       }
       const { camera } = g;
-      const bounds = camera.isPerspectiveCamera ? localBounds(model) : new T.Box3().setFromObject(model);
+      const bounds = camera.isPerspectiveCamera && !room ? localBounds(model) : new T.Box3().setFromObject(model);
       if (bounds.isEmpty()) return;
       const center = bounds.getCenter(new T.Vector3()), size = bounds.getSize(new T.Vector3());
       interactions.cancel();
       controls.enableDamping = false;
       controls.update();
       if (camera.isPerspectiveCamera) {
-        controls.target.copy(model.localToWorld(center));
+        const roomDirection = camera.position.clone().sub(controls.target).normalize();
+        controls.target.copy(room ? center : model.localToWorld(center));
         const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
         const distance = Math.max(size.x / camera.aspect, size.y) * 0.66 / halfAngle + size.z * 0.46 + (angled ? size.x * 0.26 : 0);
-        const direction = (angled ? new T.Vector3(0.66, 0.38, 1) : new T.Vector3(0.11, 0.15, 1))
+        const direction = room ? roomDirection : (angled ? new T.Vector3(0.66, 0.38, 1) : new T.Vector3(0.11, 0.15, 1))
           .applyAxisAngle(new T.Vector3(0, 1, 0), model.rotation.y).normalize();
         camera.position.copy(controls.target).addScaledVector(direction, T.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance));
       } else {
@@ -373,7 +410,6 @@ export const Viewport = forwardRef(function Viewport({
         camera.updateProjectionMatrix();
       }
       controls.update();
-      controls.enableDamping = true;
       reportZoom();
       invalidate();
     }
@@ -392,14 +428,15 @@ export const Viewport = forwardRef(function Viewport({
       g.beams = model.getObjectsByProperty('name', 'ceiling-beam');
       g.ceiling = model.getObjectByName('room-ceiling');
       g.beamMaterial = g.beams[0]?.material;
-      g.roomParts = [...g.walls, ...g.partitions, ...g.pillars, ...g.beams];
       g.roomSlabs = model.children.filter(mesh => ['room-base', 'room-floor', 'room-ceiling'].includes(mesh.name));
+      g.roomParts = [...g.walls, ...g.partitions, ...g.pillars, ...g.beams, ...g.roomSlabs.filter(mesh => mesh.userData.structure)];
       const x = room.width / 2000, y = room.height / 1000, z = room.depth / 2000;
       ceilingOutline.geometry.dispose();
       ceilingOutline.geometry = new T.BufferGeometry().setFromPoints([
         new T.Vector3(-x, y, -z), new T.Vector3(x, y, -z),
         new T.Vector3(x, y, z), new T.Vector3(-x, y, z),
       ]);
+      ceilingOutline.rotation.y = g.ceiling?.rotation.y ?? 0;
       shell.add(model);
       model.updateMatrixWorld(true);
       if (g.camera.isPerspectiveCamera) {
@@ -412,20 +449,27 @@ export const Viewport = forwardRef(function Viewport({
     }
     function rebuildItems() {
       interactions.cancel();
-      const next = new Map(props.current.project.items.map(item => [item.id, item]));
+      const current = props.current.project.items;
+      const { covers, holes } = fittedGranite(current, catalogById);
+      const next = new Map(current.map(item => {
+        const slab = covers.get(item.id), cutouts = holes.get(item.id);
+        const layout = slab ? `${slab.height}/${slab.granite}` : cutouts ? JSON.stringify(cutouts) : '';
+        return [item.id, { item, slab, cutouts, layout }];
+      }));
       for (const [id, entry] of itemModels) {
-        if (next.get(id) === entry.item) continue;
+        const replacement = next.get(id);
+        if (replacement?.item === entry.item && replacement.layout === entry.layout) continue;
         items.remove(entry.model);
         disposeModel(entry.model);
         itemModels.delete(id);
       }
-      for (const item of next.values()) {
+      for (const { item, layout, slab, cutouts } of next.values()) {
         if (itemModels.has(item.id)) continue;
-        const model = buildModel(item);
-        itemModels.set(item.id, { item, model });
+        const model = buildModel(item, { slab, holes: cutouts });
+        itemModels.set(item.id, { item, model, layout });
         items.add(model);
       }
-      prepareLaminateTextures(next.values()).then(() => {
+      prepareLaminateTextures(current).then(() => {
         if (graphics.current === g) invalidate();
       }).catch(error => console.warn(error.message));
       updateWireframe();
@@ -470,6 +514,7 @@ export const Viewport = forwardRef(function Viewport({
           bounds.getCenter(center);
           bounds.getSize(size).addScalar(0.008);
           g.partCenter = center;
+          g.partRadius = Math.max(size.x, size.y, size.z) / 2 + 0.025;
         }
         const box = new T.BoxGeometry(size.x, size.y, size.z);
         const outline = new T.LineSegments(new T.EdgesGeometry(box), new T.LineBasicMaterial({ color: '#c77546', transparent: true, opacity: 0.85 }));
@@ -505,6 +550,8 @@ export const Viewport = forwardRef(function Viewport({
       roomOutline.geometry.dispose();
       roomOutline.material.dispose();
       planBeam.dispose();
+      endpointGeometry.dispose();
+      endpointMaterial.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       host.removeChild(canvas);

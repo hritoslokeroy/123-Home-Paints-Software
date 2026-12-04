@@ -1,4 +1,5 @@
 import { cabinetParts, hasCabinetParts } from './cabinet-parts.js';
+import { builtGraniteType, cabinetBelowSlab, fittedGranite, graniteOutline } from './granite-build.js';
 import { laminateCollections } from './laminates.js';
 import { graniteMaterials } from './surface-options.js';
 
@@ -52,7 +53,10 @@ export const catalog = [
     finish: 'charcoal', panelCutAxes: ['height', 'width', 'depth'], granite: 'black-granite' },
 ];
 
-export const catalogById = Object.fromEntries(catalog.map(item => [item.id, item]));
+const builtGraniteModel = { id: builtGraniteType, name: 'Granite countertop', category: 'Granite', size: [1200, 30, 650],
+  finish: 'charcoal', panelCutAxes: ['width', 'depth', 'height'], granite: 'black-granite', built: true };
+
+export const catalogById = Object.fromEntries([...catalog, builtGraniteModel].map(item => [item.id, item]));
 export const finishById = Object.fromEntries([
   ...templateFinishes, ...laminateCollections.flatMap(collection => collection.finishes),
 ].map(item => [item.id, item]));
@@ -123,8 +127,19 @@ function cutSpecifications(item, exteriorFace) {
 }
 
 export function cutParts(items) {
+  const { covers, holes } = fittedGranite(items, catalogById);
   return items.flatMap(item => {
     const template = catalogById[item.type];
+    if (template?.built) {
+      const shape = graniteOutline(item, holes.get(item.id));
+      return shape.map((rings, index) => {
+        const xs = rings[0].map(([x]) => x), zs = rings[0].map(([, z]) => z);
+        return { id: item.id, cabinet: item.name, part: `Shaped granite slab${shape.length > 1 ? ` ${index + 1}` : ''}`,
+          quantity: 1, length: Math.ceil(Math.max(...xs) - Math.min(...xs) - 0.00001), width: Math.ceil(Math.max(...zs) - Math.min(...zs) - 0.00001),
+          thickness: item.height, material: graniteMaterials[item.granite].name,
+          outline: rings.map(ring => ring.map(([x, z]) => `${Math.round(x)},${Math.round(z)}`).join(' / ')).join(' | ') };
+      });
+    }
     if (template?.panelCutAxes) {
       const [length, width, thickness] = template.panelCutAxes.map(axis => item[axis]);
       const material = template.granite ? graniteMaterials[item.granite ?? template.granite].name : 'Plywood';
@@ -132,8 +147,9 @@ export function cutParts(items) {
       return [{ id: item.id, cabinet: item.name, part: template.name, quantity: 1, length, width, thickness, material, ...specifications }];
     }
     const rows = new Map();
-    for (const component of cabinetParts(item, template)) {
-      if (!component.cut) continue;
+    const slab = covers.get(item.id);
+    for (const component of cabinetParts(cabinetBelowSlab(item, slab), template)) {
+      if (!component.cut || (slab && component.style === 'countertop')) continue;
       const finish = component.style === 'slab' ? item.finish : component.material === 'skirting' ? template.skirtingFinish : template.caseFinish ?? item.finish;
       const specifications = component.style === 'countertop' ? {} : cutSpecifications(item, component.exteriorFace);
       const [part, length, width, thickness, material = specifications.externalFinish ?? specifications.internalFinish ?? finishById[finish].name] = component.cut;
@@ -149,6 +165,7 @@ export function cutParts(items) {
 export function cutSpecificationColumns(parts) {
   const columns = [
     ['core', 'Core material'], ['externalFinish', 'External finish'], ['internalFinish', 'Internal finish'], ['edgebanding', 'Edgebanding (mm)'],
+    ['outline', 'Outline X,Z (mm)'],
   ];
   return columns.filter(([key]) => parts.some(part => part[key] !== undefined));
 }

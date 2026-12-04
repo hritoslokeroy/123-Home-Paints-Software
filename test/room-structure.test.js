@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Vector3 } from 'three';
 import { defaultRoom, emptyProject, makeItem } from '../src/design.js';
 import { buildRoom, disposeModel } from '../src/models.js';
-import { beamFootprint, fittedWindow, perimeterMove, resizeFromWall, roomStructure, roomWindows } from '../src/room-structure.js';
+import { beamFootprint, fittedWindow, partitionEndChange, perimeterMove, perimeterRun, resizeFromWall, roomStructure,
+  roomWindows, visibleRoomWindow, wallEndChange } from '../src/room-structure.js';
+import { parseProjectFile, serializeProject } from '../src/project-file.js';
 
 test('room structure produces the selected walls, a partition, and a suspended beam', () => {
   const initial = roomStructure(defaultRoom);
@@ -72,4 +75,44 @@ test('a window stays inside its wall when the room gets smaller', () => {
   assert.deepEqual(fittedWindow(room, 'back', window), { ...window, width: 2080, sill: 140, offset: 0 });
   assert.equal(roomWindows(defaultRoom, true).back.template, 'sliding');
   assert.deepEqual(roomWindows({ ...defaultRoom, structure: { windows: {} } }, true), {});
+});
+
+test('either end of a rotated perimeter wall can shrink independently of the room', () => {
+  const project = emptyProject('Freestanding short wall');
+  const { room } = project;
+  room.structure = { ...roomStructure(room), wallRuns: { back: { angle: 47, pivot: 500 } },
+    windows: { back: { template: 'picture', width: 1200, height: 1000, offset: 900, sill: 900 } } };
+  const run = perimeterRun(room, 'back');
+  const wall = { ...room.structure.wallRuns.back, ...wallEndChange(room, 'back', 'start', 1000) };
+  assert.equal(wall.end, run.end);
+  room.structure.wallRuns.back = wall;
+  const shortened = wallEndChange(room, 'back', 'end', 999);
+  assert.deepEqual(shortened, { start: 1000, end: 1001 });
+  assert.ok(visibleRoomWindow(room, 'back', room.structure.windows.back));
+  const before = { ...room, structure: { ...room.structure, floor: false, windows: {} } };
+  const after = { ...before, structure: { ...before.structure, wallRuns: { back: { ...wall, ...shortened } } } };
+  const [long, short] = [before, after].map(data => buildRoom(data, false));
+  try {
+    const pointAtStart = model => model.getObjectsByProperty('name', 'room-wall').find(group => group.userData.wall.id === 'back')
+      .localToWorld(new Vector3(1, 0, -room.depth / 2000));
+    assert.ok(pointAtStart(long).distanceToSquared(pointAtStart(short)) < 1e-20);
+  } finally {
+    disposeModel(long);
+    disposeModel(short);
+  }
+  const reopened = parseProjectFile(serializeProject({ ...project, room: after }));
+  assert.equal(reopened.room.width, room.width);
+  assert.equal(perimeterRun(reopened.room, 'back').length, 1);
+  assert.equal(visibleRoomWindow(reopened.room, 'back', room.structure.windows.back), null);
+});
+
+test('shortening a partition from either end keeps the opposite end fixed', () => {
+  const wall = { length: 1500, angle: 40, x: 2250, z: -150 };
+  const direction = new Vector3(Math.cos(40 * Math.PI / 180), 0, -Math.sin(40 * Math.PI / 180));
+  const point = ({ x, z, length }, sign) => new Vector3(x, 0, z).addScaledVector(direction, sign * length / 2);
+  for (const [end, delta, anchor] of [['start', 5000, 1], ['end', -550, -1]]) {
+    const trimmed = partitionEndChange(wall, end, delta);
+    assert.ok(point(trimmed, anchor).distanceToSquared(point(wall, anchor)) < 1e-20);
+    assert.equal(trimmed.length, end === 'start' ? 1 : 950);
+  }
 });

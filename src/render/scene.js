@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { catalogById } from '../design.js';
+import { fittedGranite } from '../granite-build.js';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures, renderGeometry } from '../models.js';
 import { insideRoom, wallIsVisible } from '../viewport-math.js';
 import { addArchitecturalFixtures, areaLight, litSurface, underCabinetLights } from './fixtures.js';
@@ -141,7 +143,8 @@ export async function buildRenderScene(project, camera, lighting) {
   for (const pendant of shell.getObjectsByProperty('name', 'pendant')) pendant.visible = !camera.plan;
   for (const beam of shell.getObjectsByProperty('name', 'ceiling-beam')) beam.visible = !camera.plan;
   studio.add(shell);
-  for (const item of items) studio.add(buildModel(item));
+  const { covers, holes } = fittedGranite(items, catalogById);
+  for (const item of items) studio.add(buildModel(item, { slab: covers.get(item.id), holes: holes.get(item.id) }));
   const ground = new T.Mesh(new T.PlaneGeometry(100, 100), new T.MeshStandardMaterial({ color: '#bdb4a6', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.148;

@@ -58,8 +58,10 @@ h1, h2, h3, p { margin: 0; }
 .workspace-tabs button { color: #767367; display: flex; align-items: center; gap: 8px; padding: 0 19px; background: transparent; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 700; }
 .workspace-tabs button:hover { color: var(--accent); }
 .workspace-tabs button.active { color: var(--accent); border-bottom-color: #b26343; }
-.parameters-bar { display: flex; align-items: center; padding: 0 24px; background: #faf7f0; border-bottom: 1px solid var(--line); }
+.parameters-bar { display: flex; align-items: center; gap: 7px; padding: 0 24px; background: #faf7f0; border-bottom: 1px solid var(--line); }
 .parameters-bar .button { min-height: 30px; gap: 8px; padding-inline: 10px; font-size: 11px; color: #714e3c; }
+.parameters-bar .build-button { background: #f4e5db; border-color: #e5cab9; color: var(--accent-deep); }
+.parameters-bar .build-button:hover { background: #edd6c7; }
 .help-link { justify-self: end; padding: 6px 0 6px 8px; display: inline-flex; align-items: center; gap: 7px; background: transparent; color: #777366; font-size: 12px; }
 .help-link:hover { color: var(--accent); }
 .editor { min-height: 0; }
@@ -321,6 +323,60 @@ tr:nth-child(even) td { background: #faf7f0; }
 .structure-add, .structure-remove { min-height: 29px; font-size: 11px; padding-inline: 8px; gap: 5px; }
 .structure-remove { margin-top: 10px; color: var(--accent-deep); }
 .structure-hint { color: var(--muted); font-size: 12px; }
+.room-element-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
+.room-element-actions .button { min-height: 29px; font-size: 11px; padding-inline: 7px; gap: 5px; }
+.room-element-actions .icon-button { width: 29px; height: 29px; }
+.wall-end-fields { margin-top: 10px; }
+.wall-end-fields .structure-hint { margin-top: 8px; }
+.drawing-app { height: 100dvh; min-height: 530px; display: grid; grid-template-rows: 68px minmax(0, 1fr); background: #f0ede4; }
+.drawing-header { gap: 17px; }
+.drawing-heading { min-width: 0; }
+.drawing-heading h1 { font: 840 20px/1.1 "Manrope Variable", sans-serif; letter-spacing: -0.035em; }
+.drawing-heading p { margin-top: 4px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawing-heading p span { margin-inline: 3px; color: #a69d8f; }
+.drawing-layout { display: grid; grid-template-columns: minmax(0, 1fr) 324px; min-height: 0; }
+.drawing-sheet { min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 13px; padding: clamp(14px, 3vw, 36px); }
+.drawing-canvas { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 0; border: 1px solid #d8d0c0; border-radius: 10px; background: #fcfaf4; box-shadow: 0 2px 5px #6351350b; }
+.drawing-canvas > svg { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.drawing-canvas .drawing-fit { position: absolute; top: 12px; right: 12px; background: var(--surface); border: 1px solid var(--line); z-index: 1; }
+.drawing-dimension path { stroke: #897c68; stroke-width: 1; fill: none; }
+.drawing-dimension text { fill: #63594a; font-size: 12px; font-weight: 700; paint-order: stroke; stroke: #fcfaf4; stroke-width: 3px; stroke-linejoin: round; }
+.drawing-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; font-size: 12px; color: #716a5c; }
+.drawing-caption > span { display: flex; align-items: center; gap: 6px; }
+.drawing-empty { color: var(--muted); font-size: 13px; padding: 15px; text-align: center; }
+.drawing-layout > .drawing-inspector { grid-row: auto; overflow: auto; border-left: 1px solid #dedbd1; scrollbar-width: thin; }
+.drawing-inspector .inspect-section { padding: 16px 18px; }
+.drawing-inspector h2 { display: flex; align-items: center; justify-content: space-between; font: 800 13px/1.2 "Manrope Variable", sans-serif; margin-bottom: 10px; }
+.drawing-inspector h2 .icon-button { width: 27px; height: 27px; }
+.drawing-inspector .surface-field + .surface-field { margin-top: 10px; }
+.drawing-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.drawing-inspector .surface-field + .drawing-fields, .drawing-swatches + .number-field { margin-top: 10px; }
+.drawing-actions { display: grid; gap: 6px; }
+.drawing-actions .button { justify-content: flex-start; }
+.drawing-feedback { color: var(--accent-deep); font-size: 12px; margin-top: 9px; }
+.drawing-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.drawing-swatches button { display: grid; align-content: start; gap: 4px; padding: 4px; min-width: 0; text-align: left; background: #fffdf8; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; font-weight: 650; }
+.drawing-swatches button:hover, .drawing-swatches button[aria-pressed="true"] { border-color: #b96e4e; background: var(--rust-tint); color: var(--accent-deep); }
+.drawing-swatches button > span:first-child { height: 30px; border-radius: 3px; background-blend-mode: multiply; background-size: 90px; }
+.drawing-swatches button > span + span { padding: 1px 3px; }
+.granite-swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slab-section { cursor: move; }
+.slab-handle { cursor: grab; }
+.slab-handle:active { cursor: grabbing; }
+@media (max-width: 750px) {
+  .drawing-layout { grid-template-columns: minmax(0, 1fr) 255px; }
+  .drawing-inspector .inspect-section { padding-inline: 11px; }
+}
+@media (max-width: 560px) {
+  .drawing-app { height: auto; min-height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
+  .drawing-header { min-height: 62px; flex-wrap: wrap; gap: 9px; padding: 10px; }
+  .drawing-header .button { padding-inline: 8px; font-size: 11px; }
+  .drawing-heading h1 { font-size: 15px; }
+  .drawing-heading p { max-width: 44vw; }
+  .drawing-layout { grid-template-columns: 1fr; }
+  .drawing-canvas { min-height: 250px; }
+  .drawing-layout > .drawing-inspector { border-left: 0; border-top: 1px solid var(--line); }
+}
 .window-templates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
 .window-template { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 65px; padding: 6px 3px; border: 1px solid #e4dbcb; border-radius: 6px; background: #f8f4ec; color: #685e4d; font-size: 10px; font-weight: 700; }
 .window-template:hover, .window-template[aria-pressed="true"] { background: var(--rust-tint); border-color: #bf8b70; color: var(--accent-deep); }

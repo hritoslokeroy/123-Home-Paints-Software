@@ -1,10 +1,10 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { FinishSelect, NumberField } from './EditorFields.jsx';
-import { beamFootprint, beamOffsetLimit, perimeterWalls, roomPositionLimit, roomStructure, structureLimits } from './room-structure.js';
+import { beamOffsetLimit, perimeterRun, perimeterWalls, roomPositionLimit, roomStructure, structureLimits, wallEndChange } from './room-structure.js';
 
 const beamDirections = { x: { name: 'Along room width' }, z: { name: 'Along room depth' } };
 
-export function RoomStructureControls({ room, updateRoom, selection, onSelect }) {
+export function RoomStructureControls({ room, updateRoom, selection, onSelect, onTransform }) {
   const structure = roomStructure(room);
   const pillars = structure.pillars ?? [];
   const select = (kind, id) => onSelect({ kind, id });
@@ -12,14 +12,19 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
   const wall = selected(structure.partitions, 'partitions');
   const beam = selected(structure.beams, 'beams');
   const pillar = selected(pillars, 'pillars');
-  const beamSpan = beam && beamFootprint(room, beam);
+  const perimeter = selection?.kind === 'perimeter' && structure.perimeter[selection.id] ? perimeterRun(room, selection.id) : null;
   const offsetLimit = beam && beamOffsetLimit(room, beam);
   const update = changes => updateRoom({ structure: { ...structure, ...changes } });
   const updateEntry = (list, id, changes) => update({
     [list]: structure[list].map(entry => entry.id === id ? { ...entry, ...changes } : entry),
   });
   function remove(list, id) {
-    update({ [list]: structure[list].filter(entry => entry.id !== id) });
+    const changes = { structure: { ...structure, [list]: structure[list].filter(entry => entry.id !== id) } };
+    if (list === 'partitions' && room.wallFinishes?.[id]) {
+      changes.wallFinishes = { ...room.wallFinishes };
+      delete changes.wallFinishes[id];
+    }
+    updateRoom(changes);
     if (selection?.kind === list && selection.id === id) onSelect(null);
   }
 
@@ -53,8 +58,8 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
 
   function editBeam(field, value) {
     const updated = { ...beam, [field]: value };
-    const span = beamFootprint(room, updated);
-    updateEntry('beams', beam.id, { ...updated, offset: updated.axis === 'x' ? span.z : span.x });
+    const limit = beamOffsetLimit(room, updated);
+    updateEntry('beams', beam.id, { ...updated, offset: Math.max(-limit, Math.min(limit, updated.offset)) });
   }
 
   function editPillar(field, value) {
@@ -74,6 +79,16 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
             onChange={event => update({ perimeter: { ...structure.perimeter, [id]: event.target.checked } })} /> {name}
         </label>)}
       </div>
+      {perimeter && <div className="wall-end-fields">
+        <div className="dimension-grid placement">
+          <NumberField label="Start position" value={perimeter.start} min={structureLimits.wallEnd[0]} max={perimeter.end - 1}
+            onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'start', value))} />
+          <NumberField label="End position" value={perimeter.end} min={perimeter.start + 1} max={structureLimits.wallEnd[1]}
+            onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'end', value))} />
+          <NumberField label="Wall angle" value={perimeter.angle} unit="°" onChange={angle => onTransform(selection, { angle })} />
+        </div>
+        <p className="structure-hint">{perimeter.length} mm long. Drag either end handle to resize.</p>
+      </div>}
       <div className="structure-number">
         <NumberField label="Wall thickness" value={structure.wallThickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]}
           onChange={wallThickness => update({ wallThickness })} />
@@ -90,8 +105,8 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
         <div className="dimension-grid placement" key={wall.id}>
           <NumberField label="Wall length" value={wall.length} min={structureLimits.wallLength[0]} max={structureLimits.wallLength[1]} onChange={value => editWall('length', value)} />
           <NumberField label="Partition thickness" value={wall.thickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]} onChange={value => editWall('thickness', value)} />
-          <NumberField label="Wall X position" value={wall.x} min={-room.width / 2} max={room.width / 2} onChange={value => editWall('x', value)} />
-          <NumberField label="Wall Z position" value={wall.z} min={-room.depth / 2} max={room.depth / 2} onChange={value => editWall('z', value)} />
+          <NumberField label="Wall X position" value={Math.round(wall.x)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('x', value)} />
+          <NumberField label="Wall Z position" value={Math.round(wall.z)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('z', value)} />
           <NumberField label="Wall angle" value={wall.angle} unit="°" onChange={value => editWall('angle', value)} />
         </div>
         <button className="button secondary structure-remove" type="button" onClick={() => remove('partitions', wall.id)}><Trash2 size={14} /> Remove wall</button>
@@ -112,6 +127,7 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
             const limit = roomPositionLimit(room, axis, size);
             return <NumberField key={axis} label={`Pillar ${label} position`} value={pillar[axis]} min={-limit} max={limit} onChange={value => editPillar(axis, value)} />;
           })}
+          <NumberField label="Pillar angle" value={pillar.angle ?? 0} unit="°" onChange={value => editPillar('angle', value)} />
         </div>
         <button className="button secondary structure-remove" type="button" onClick={() => remove('pillars', pillar.id)}><Trash2 size={14} /> Remove pillar</button>
       </>}
@@ -135,8 +151,9 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect })
         <div className="dimension-grid placement" key={beam.id}>
           <NumberField label="Beam width" value={beam.width} min={structureLimits.beamWidth[0]} max={structureLimits.beamWidth[1]} onChange={value => editBeam('width', value)} />
           <NumberField label="Beam drop" value={beam.drop} min={structureLimits.beamDrop[0]} max={structureLimits.beamDrop[1]} onChange={value => editBeam('drop', value)} />
-          <NumberField label="Beam offset" value={beam.axis === 'x' ? beamSpan.z : beamSpan.x} min={-offsetLimit}
+          <NumberField label="Beam offset" value={beam.offset} min={-offsetLimit}
             max={offsetLimit} onChange={value => editBeam('offset', value)} />
+          <NumberField label="Beam angle" value={beam.angle ?? 0} unit="°" onChange={value => editBeam('angle', value)} />
         </div>
         <button className="button secondary structure-remove" type="button" onClick={() => remove('beams', beam.id)}><Trash2 size={14} /> Remove beam</button>
       </>}

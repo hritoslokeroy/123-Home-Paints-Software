@@ -2,6 +2,7 @@ import { Box, Crosshair, DoorClosed, DoorOpen, Layers3, Plus, Trash2 } from 'luc
 import { drawerRatioLimit, hasCabinetParts, partDimensionLimits, partOffset, partOffsetLimit } from './cabinet-parts.js';
 import { catalogById } from './design.js';
 import { FinishSelect, IconButton, NumberField, sizeFields } from './EditorFields.jsx';
+import { measured } from './DrawingWorkspace.jsx';
 import { LaminateSelect } from './LaminateSelect.jsx';
 import {
   canFitCountertop, countertopMaterials, countertopOverhangLimit, countertopSettings, graniteMaterials, maxCountertopThickness, minCountertopThickness, sinkEnabled,
@@ -27,6 +28,9 @@ function CabinetPartEditor({ item, components, selected, select, update, remove 
       <p>Offsets from the part’s default position, along its parent’s axes.</p>
       <div className="dimension-grid">{['x', 'y', 'z'].map(axis => <NumberField key={axis} label={`${axis.toUpperCase()} offset`} value={offset[axis]}
         min={-partOffsetLimit} max={partOffsetLimit} onChange={value => update(item.id, selected.id, { [axis]: value })} />)}</div>
+      <div className="dimension-grid">{[['rotationX', 'X'], ['rotation', 'Y'], ['rotationZ', 'Z']].map(([field, axis]) =>
+        <NumberField key={field} label={`Part ${axis} rotation`} value={item.partEdits?.[selected.id]?.[field] ?? 0} unit="°"
+          onChange={value => update(item.id, selected.id, { [field]: value })} />)}</div>
       <button className="button secondary" type="button" onClick={remove}><Trash2 size={15} /> Delete part</button>
     </div> : components.length > 0 && <p>Click a part in the viewport or choose it here.</p>}
   </section>;
@@ -44,10 +48,10 @@ function restoreCabinetParts(item, ids) {
   return { partEdits };
 }
 
-function CountertopControls({ item, components, editing, updateItem, updatePart, onAddVerticalSlab }) {
+function CountertopControls({ item, components, slab, editing, updateItem, updatePart, onAddVerticalSlab, onBuild }) {
   const countertop = countertopSettings(item);
   const hasTop = components.some(part => part.id === 'countertop');
-  const withSink = hasTop && sinkEnabled(item);
+  const withSink = (hasTop || slab) && sinkEnabled(item);
 
   function updateTop(changes) {
     const settings = { countertop: { ...countertop, ...changes } };
@@ -82,11 +86,12 @@ function CountertopControls({ item, components, editing, updateItem, updatePart,
   return <section className="inspect-section">
     <h3>Countertop and sink</h3>
     <div className="surface-actions">
-      {(!hasTop || countertop.material === 'quartz') && <button className="button secondary" type="button" onClick={addGranite}><Plus size={14} /> Add granite</button>}
+      {slab ? <button className="button secondary" type="button" onClick={onBuild}><Layers3 size={14} /> Edit granite in Build</button>
+        : (!hasTop || countertop.material === 'quartz') && <button className="button secondary" type="button" onClick={addGranite}><Plus size={14} /> Add granite</button>}
       <button className="button secondary" type="button" onClick={toggleSink}>{withSink ? 'Remove sink' : 'Add sink'}</button>
       {onAddVerticalSlab && !editing && <button className="button secondary" type="button" onClick={() => onAddVerticalSlab(item)}><Plus size={14} /> Add vertical granite slab</button>}
     </div>
-    {hasTop && <>
+    {hasTop && !slab && <>
       <FinishSelect label="Countertop material" options={countertopMaterials} value={countertop.material} onChange={material => updateTop({ material })} />
       <div className="dimension-grid placement">
         <NumberField label="Left overhang" value={countertop.left} min={0} max={countertopOverhangLimit} onChange={left => updateTop({ left })} />
@@ -98,7 +103,7 @@ function CountertopControls({ item, components, editing, updateItem, updatePart,
   </section>;
 }
 
-export function ModelSettings({ item, thumbnails, focusSelection, updateItem, cabinet, remove, onAddVerticalSlab, children }) {
+export function ModelSettings({ item, thumbnails, focusSelection, updateItem, cabinet, remove, onAddVerticalSlab, onBuild, children }) {
   const template = catalogById[item.type];
   const ratios = item.drawerRatios ?? template.drawerRatios;
   const cabinetModule = hasCabinetParts(template);
@@ -128,17 +133,21 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
     </div>}
     {canFitCountertop(template) && (!cabinet.editing || cabinet.selected?.id === 'countertop')
       && <CountertopControls item={item} components={cabinet.components} editing={cabinet.editing} updateItem={updateItem}
-        updatePart={cabinet.update} onAddVerticalSlab={onAddVerticalSlab} />}
+        updatePart={cabinet.update} slab={cabinet.slab} onBuild={onBuild} onAddVerticalSlab={onAddVerticalSlab} />}
     {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
       select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
-      <section className="inspect-section">
+      {template.built ? <section className="inspect-section">
+        <h3>Granite dimensions</h3>
+        <p className="structure-hint">{measured(item.width)} × {measured(item.depth)} mm · {item.height} mm thick</p>
+        <button className="button secondary structure-remove" type="button" onClick={onBuild}><Layers3 size={14} /> Edit granite in Build</button>
+      </section> : <section className="inspect-section">
         <h3>Dimensions <span>mm</span></h3>
         <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field}
           label={panel?.[2] === field ? 'Thickness' : label} value={item[field]}
           min={panel ? 1 : field === 'height' ? (template.minHeight ?? (item.type === 'drawer' ? 450 : 220)) : field === 'depth' ? (template.minDepth ?? 180) : 180}
           max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
         {cabinetModule && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
-      </section>
+      </section>}
       {template.reversibleHinge && <section className="inspect-section">
         <FinishSelect label="Door hinge" options={{ left: { name: 'Left' }, right: { name: 'Right' } }}
           value={item.hingeSide ?? 'left'} onChange={hingeSide => updateItem(item.id, { hingeSide })} />

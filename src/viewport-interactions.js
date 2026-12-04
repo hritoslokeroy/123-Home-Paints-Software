@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { partOffsetLimit } from './cabinet-parts.js';
-import { axisProjection, dragCoordinate, modelEuler, rotateOnAxis } from './viewport-math.js';
+import { axisProjection, dragCoordinate, modelEuler, normalizeRotation, rotateOnAxis } from './viewport-math.js';
+import { pickRoomElement } from './viewport-room-interactions.js';
 
 const up = new T.Vector3(0, 1, 0);
-const itemTools = ['select', 'move', 'rotate'];
 
 function snapPartDelta(meters, snap) {
   const step = snap ? 0.01 : 0.001;
@@ -19,7 +19,7 @@ function placePart(target, worldPosition) {
   return { x, y, z };
 }
 
-export function bindViewportInteractions(viewport, props) {
+export function bindViewportInteractions(viewport, props, roomInteractions) {
   const { renderer, controls, items, gizmos, invalidate } = viewport;
   const canvas = renderer.domElement;
   const raycaster = new T.Raycaster();
@@ -38,15 +38,12 @@ export function bindViewportInteractions(viewport, props) {
     if (props.current.roomSetup) return null;
     const hit = raycaster.intersectObject(items, true)[0];
     if (!hit) return null;
-    const walls = [...viewport.walls.filter(wall => wall.visible), ...viewport.partitions, ...viewport.pillars];
-    const wallHit = raycaster.intersectObjects(walls, true)[0];
-    if (wallHit && wallHit.distance < hit.distance) return null;
     let model = hit.object;
     while (model && !model.userData.itemId) model = model.parent;
     const { partMode, selected } = props.current;
-    if (partMode && model?.userData.itemId === selected) return model;
+    if (partMode && model?.userData.itemId === selected) return { model, distance: hit.distance };
     while (model?.userData.partId) model = model.parent;
-    return model;
+    return { model, distance: hit.distance };
   }
 
   function planePoint(plane) {
@@ -61,15 +58,19 @@ export function bindViewportInteractions(viewport, props) {
   function start(event) {
     if (event.button !== 0 || !event.isPrimary || press) return;
     canvas.focus({ preventScroll: true });
-    const { tool, selected, selectedPart, partMode, onSelect } = props.current;
-    if (!itemTools.includes(tool)) return;
+    const { tool, selected, selectedPart, partMode, roomSelection, onSelect } = props.current;
     cast(event);
     viewport.layoutGizmos();
     gizmos.root.updateMatrixWorld(true);
     const handle = gizmos.selectHandle(raycaster);
-    const target = handle ? viewport.selectedModel : modelAtPointer();
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, target };
-    if (!target || tool === 'select' || (tool === 'rotate' && !handle)) return;
+    if (handle && viewport.rotatingRoom && roomInteractions.beginRotation(event, viewport.rotatingRoom, gizmos.root.position.clone())) return;
+    const modelHit = handle ? null : modelAtPointer();
+    const roomHit = handle || !props.current.onRoomSelect ? null : pickRoomElement(viewport, raycaster, roomSelection);
+    const room = roomHit && (roomHit.endpoint || !modelHit || roomHit.distance < modelHit.distance) ? roomHit : null;
+    if (room && (room.endpoint || tool === 'structure' || tool === 'move') && roomInteractions.begin(event, room)) return;
+    const target = handle ? viewport.selectedModel : room ? null : modelHit?.model;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, target, room };
+    if (!target || (tool !== 'move' && !(tool === 'rotate' && handle))) return;
     const { itemId, partId = null } = target.userData;
     if (partMode && itemId === selected && !partId) return;
     const initial = target.position.clone();
@@ -81,7 +82,10 @@ export function bindViewportInteractions(viewport, props) {
     const anchor = tool === 'rotate' ? ringDirection(plane, center)
       : handle ? axisProjection(raycaster.ray, center, handle.direction) : planePoint(plane);
     if (anchor === null) return;
-    drag = { target, initial, initialWorld, initialOrientation, center, plane, anchor, tool, handle, changes: null };
+    const parentRotation = target.parent.getWorldQuaternion(new T.Quaternion()).invert();
+    drag = { target, initial, initialWorld, initialOrientation, parentRotation, center, plane, anchor, tool, handle, changes: null };
+    event.stopImmediatePropagation();
+    canvas.setPointerCapture(event.pointerId);
     controls.enabled = false;
     if (itemId !== selected || partId !== selectedPart) onSelect(itemId, partId);
   }
@@ -92,16 +96,20 @@ export function bindViewportInteractions(viewport, props) {
   }
 
   function move(event) {
-    if (event.pointerId !== press?.id || !drag) return;
-    if (!drag.changes && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4) return;
+    if (event.pointerId !== press?.id) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) press.moved = true;
+    if (!drag || !press.moved) return;
+    event.stopImmediatePropagation();
     cast(event);
-    const { target, initial, initialWorld, initialOrientation, center, plane, anchor, tool, handle } = drag;
+    const { target, initial, initialWorld, initialOrientation, parentRotation, center, plane, anchor, tool, handle } = drag;
     const { project: { room }, snap } = props.current;
     if (tool === 'rotate') {
       const direction = ringDirection(plane, center);
       if (!direction || direction.lengthSq() === 0) return;
-      drag.changes = rotateOnAxis(initialOrientation, handle.direction, anchor, direction, target.rotation);
-      target.rotation.copy(modelEuler(drag.changes));
+      const local = vector => vector.clone().applyQuaternion(parentRotation);
+      const pose = rotateOnAxis(initialOrientation, local(handle.direction), local(anchor), local(direction), target.rotation);
+      target.rotation.copy(modelEuler(pose));
+      drag.changes = target.userData.partId ? { ...pose, rotation: normalizeRotation(pose.rotation - target.userData.baseYaw) } : pose;
     } else if (target.userData.partId) {
       const position = initialWorld.clone();
       if (handle) {
@@ -134,24 +142,31 @@ export function bindViewportInteractions(viewport, props) {
 
   function end(event) {
     if (event.pointerId !== press?.id) return;
-    const { target, x, y } = press;
+    const { target, room, x, y, moved } = press;
     const changes = drag?.changes;
+    const captured = Boolean(drag);
     const { itemId = null, partId = null } = target?.userData ?? {};
     press = drag = null;
-    controls.enabled = true;
+    if (captured) controls.enabled = true;
+    if (captured && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     if (changes && partId) props.current.onPartTransform(itemId, partId, changes);
     else if (changes) props.current.onTransform(itemId, changes);
-    else if (Math.hypot(event.clientX - x, event.clientY - y) < 5) props.current.onSelect(itemId, partId);
+    else if (!moved && Math.hypot(event.clientX - x, event.clientY - y) < 5) {
+      if (room) props.current.onRoomSelect(room.selection);
+      else props.current.onSelect(itemId, partId);
+    }
   }
 
   function cancel() {
+    const captured = drag ? press?.id : undefined;
     if (drag) {
       drag.target.position.copy(drag.initial);
       drag.target.quaternion.copy(drag.initialOrientation);
       redraw(drag.target);
     }
     press = drag = null;
-    controls.enabled = true;
+    if (captured !== undefined) controls.enabled = true;
+    if (captured !== undefined && canvas.hasPointerCapture(captured)) canvas.releasePointerCapture(captured);
   }
 
   function cancelPointer(event) {
@@ -162,7 +177,7 @@ export function bindViewportInteractions(viewport, props) {
     pointerdown: start, pointermove: move, pointerup: end,
     pointercancel: cancelPointer, lostpointercapture: cancelPointer,
   };
-  for (const [event, listener] of Object.entries(listeners)) canvas.addEventListener(event, listener);
+  for (const [event, listener] of Object.entries(listeners)) canvas.addEventListener(event, listener, true);
   return {
     cancel,
     cancelIfSelectionChanged(id, partId, partMode) {
@@ -171,7 +186,7 @@ export function bindViewportInteractions(viewport, props) {
       if (itemId !== id || draggedPart !== partId || (partMode && !partId)) cancel();
     },
     dispose() {
-      for (const [event, listener] of Object.entries(listeners)) canvas.removeEventListener(event, listener);
+      for (const [event, listener] of Object.entries(listeners)) canvas.removeEventListener(event, listener, true);
     },
   };
 }

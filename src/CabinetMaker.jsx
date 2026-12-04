@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Hand, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, Save, Settings2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Hand, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Save, Settings2, Undo2 } from 'lucide-react';
 import { cabinetParts, changeCabinetPart } from './cabinet-parts.js';
 import { applyCabinetParameters, catalogById, defaultRoom } from './design.js';
 import { FinishSelect, IconButton, Modal, ViewModes } from './EditorFields.jsx';
@@ -7,13 +7,14 @@ import { baseSections, createCabinetPreset, instantiateModel, modelCategories } 
 import { ModelLibrary } from './ModelLibrary.jsx';
 import { ModelSettings } from './ModelSettings.jsx';
 import { Viewport } from './Viewport.jsx';
+import { normalizeRotation } from './viewport-math.js';
 
 const workbench = {
   ...defaultRoom, width: 2600, depth: 2200, height: 1800,
   structure: { floor: false, ceiling: false, perimeter: { back: false, left: false, right: false, front: false } },
 };
 const tools = [['select', MousePointer2, 'Select cabinet part (V)'], ['move', Move, 'Move cabinet part (M)'],
-  ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
+  ['rotate', RotateCw, 'Rotate cabinet or part'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
 
 export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onWireframe, parameters, onBack, onSave }) {
   const [history, setHistory] = useState(initial);
@@ -134,6 +135,13 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
       if (key === 'r' && view === '3D') chooseTool('orbit');
       if (key === 'v' && editing) chooseTool('select');
       if (key === 'm' && editing) chooseTool('move');
+      if (event.code === 'Space' && item && (!editing || selected) && !event.target.closest?.('button:focus-visible, a:focus-visible')) {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (selected) updatePart(itemId, selected.id, { rotation: normalizeRotation((item.partEdits?.[selected.id]?.rotation ?? 0) + 45) });
+          else updateItem(itemId, { rotation: normalizeRotation(item.rotation + 45) });
+        }
+      }
       if ((key === 'delete' || key === 'backspace') && selected) { event.preventDefault(); deletePart(); }
       if (key === 'escape') {
         viewport.current?.cancelInteraction();
@@ -175,7 +183,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
             <IconButton icon={Maximize} label="Fit cabinet to viewport" className="fit-button" size={17} disabled={!item} onClick={fitCabinet} /></div>
           <div className="tool-dock" aria-label="Cabinet viewport tools">
             {tools.map(([key, Icon, label]) => <IconButton key={key} icon={Icon} label={label}
-              className={activeTool === key ? 'active' : ''} aria-pressed={activeTool === key} disabled={key === 'orbit' ? view === '2D' : (key === 'select' || key === 'move') && !editing}
+              className={activeTool === key ? 'active' : ''} aria-pressed={activeTool === key} disabled={key === 'orbit' ? view === '2D' : key === 'rotate' ? !item : !editing && ['select', 'move'].includes(key)}
               onClick={() => chooseTool(key)} />)}
           </div>
           {!item && <p className="maker-empty">Choose a cabinet template to start.</p>}

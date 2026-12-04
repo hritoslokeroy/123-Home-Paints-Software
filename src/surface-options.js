@@ -21,6 +21,9 @@ export const wallTileTextures = {
   matte: { name: 'Matte ceramic', roughness: 0.54, surface: 'ceramic' },
   textured: { name: 'Textured stone', roughness: 0.73, surface: 'texturedTile' },
   marble: { name: 'Veined marble', roughness: 0.32, surface: 'glazedTile' },
+  terrazzo: { name: 'Terrazzo', roughness: 0.51, surface: 'ceramic' },
+  concrete: { name: 'Cast concrete', roughness: 0.76, surface: 'texturedTile' },
+  travertine: { name: 'Travertine', roughness: 0.64, surface: 'texturedTile' },
 };
 
 export const floorMaterials = {
@@ -34,6 +37,7 @@ export const floorMaterials = {
 export const countertopOverhangLimit = 6000;
 export const minCountertopThickness = 12;
 export const defaultWallColor = '#e7dfcd';
+export const tileLimits = { start: [0, 5000], height: [1, 5000], tileWidth: [20, 2400], tileHeight: [20, 2400], depth: [1, 100] };
 
 export function canFitCountertop(template) {
   return Boolean(template?.countertop || template?.countertopOptional || template?.id === 'console');
@@ -56,4 +60,16 @@ export function sinkEnabled(item) {
 
 export function wallTileSettings(room, staged) {
   return { layout: staged ? 'subway' : 'none', texture: 'matte', color: '#d8cdb8', ...room.wallTiles };
+}
+
+export function wallTilesFor(room, staged, id, partition = false) {
+  const settings = { ...wallTileSettings(room, staged && !partition), ...(partition && { layout: 'none' }), ...room.wallFinishes?.[id] };
+  const layout = wallTileLayouts[settings.layout];
+  const start = Math.min(room.height - 1, settings.start ?? 900);
+  return {
+    ...settings, start,
+    height: Math.min(room.height - start, settings.height ?? 670), depth: settings.depth ?? 8,
+    tileWidth: settings.tileWidth ?? (layout.width ?? 0.20) * 1000,
+    tileHeight: settings.tileHeight ?? (layout.height ?? 0.10) * 1000,
+  };
 }

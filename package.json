@@ -1,7 +1,7 @@
 {
   "name": "123-home-visualizer",
   "productName": "123 Home Visualizer",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Offline kitchen design and room painting visualizer",
   "private": true,
   "type": "module",
@@ -21,6 +21,7 @@
     "electron": "45.6.0",
     "electron-builder": "26.18.0",
     "lucide-react": "^1.86.0",
+    "polygon-clipping": "0.15.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",

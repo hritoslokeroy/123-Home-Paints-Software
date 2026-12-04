@@ -31,8 +31,12 @@ export function insideRoom(room, eye) {
     && eye.y >= 0 && eye.y < room.height / 1000;
 }
 
-export function wallIsVisible({ axis, boundary, side }, eye, plan = false) {
-  return plan || (eye[axis] - boundary) * side <= 0;
+export function wallIsVisible({ axis, boundary, side, angle = 0, pivot = 0 }, eye, plan = false) {
+  if (plan) return true;
+  if (!angle) return (eye[axis] - boundary) * side <= 0;
+  const yaw = MathUtils.degToRad(angle);
+  const x = eye.x - (axis === 'x' ? boundary : pivot), z = eye.z - (axis === 'z' ? boundary : pivot);
+  return (axis === 'x' ? x * Math.cos(yaw) - z * Math.sin(yaw) : x * Math.sin(yaw) + z * Math.cos(yaw)) * side <= 0;
 }
 
 // The point on the axis closest to the pointer ray, measured from the gizmo origin.
