@@ -1,7 +1,13 @@
 function withRenderStore(mode, operation) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('123-home-visualizer', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('renders', { keyPath: 'id' });
+    const request = indexedDB.open('123-home-visualizer', 2);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      const store = database.objectStoreNames.contains('renders')
+        ? request.transaction.objectStore('renders')
+        : database.createObjectStore('renders', { keyPath: 'id' });
+      store.createIndex('project', 'project');
+    };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const database = request.result;
@@ -29,4 +35,18 @@ export function storeRender(image) {
 
 export function deleteRender(id) {
   return withRenderStore('readwrite', store => store.delete(id));
+}
+
+export function deleteProjectRenders(projectId) {
+  return withRenderStore('readwrite', store => {
+    const request = store.index('project').openKeyCursor(projectId);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        store.delete(cursor.primaryKey);
+        cursor.continue();
+      }
+    };
+    return request;
+  });
 }

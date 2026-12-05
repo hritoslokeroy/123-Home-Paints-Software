@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
-import { cabinetParts, canApplyFrontHandle, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
+import { cabinetParts, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
 import { upperHandleOptions } from './cabinet-options';
 import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap, placementRelation } from './cabinet-placement';
 import { applyCabinetParameters, catalogById, copyProject, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
@@ -30,12 +30,12 @@ import { fittedWindow, perimeterRun, perimeterWalls, resizeFromWall, roomDimensi
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
-import { deleteRender, loadRenders, storeRender } from './render-storage';
+import { deleteProjectRenders, deleteRender, loadRenders, storeRender } from './render-storage';
 import {
   countertopSettings, defaultWallColor, floorMaterials, graniteMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
 } from './surface-options';
 import { normalizeRotation } from './viewport-math';
-import { cabinetActionTools } from './viewport-interactions';
+import { cabinetActionTools, nextTransformTool } from './viewport-interactions';
 import './style.css';
 
 const PaintingStudio = lazy(() => import('./painting/PaintingStudio.jsx'));
@@ -61,7 +61,7 @@ const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 function loadProjects() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved?.projects?.length) return saved;
+    if (Array.isArray(saved?.projects)) return saved;
   } catch { /* A fresh project is available if storage is unavailable. */ }
   const initial = sampleProject();
   return { active: initial.id, projects: [initial] };
@@ -219,7 +219,7 @@ function App() {
   const project = library.projects.find(entry => entry.id === library.active) ?? library.projects[0];
   const projectRef = useRef(project);
   projectRef.current = project;
-  const [selected, setSelected] = useState(project.items.find(item => item.type === 'island')?.id ?? null);
+  const [selected, setSelected] = useState(() => project?.items.find(item => item.type === 'island')?.id ?? null);
   const [partEdit, setPartEdit] = useState(null);
   const [roomSelection, setRoomSelection] = useState(null);
   const [inspectorMode, setInspectorMode] = useState('Object');
@@ -235,6 +235,7 @@ function App() {
   const [dirty, setDirty] = useState(false);
   const [history, setHistory] = useState({ past: [], future: [] });
   const [dialog, setDialog] = useState(null);
+  const [projectDeletion, setProjectDeletion] = useState(null);
   const [name, setName] = useState('');
   const [clientName, setClientName] = useState('');
   const [thumbnails, setThumbnails] = useState({});
@@ -261,20 +262,21 @@ function App() {
   const roomSetup = section === 'Room';
   const drawingOpen = section === 'Wall' || section === 'Build';
   const kitchen = !projectsPage && !roomSetup;
-  const item = project.items.find(entry => entry.id === selected);
-  const slab = useMemo(() => item && fittedGranite(project.items, catalogById).covers.get(item.id), [item, project.items]);
+  const items = project?.items;
+  const item = items?.find(entry => entry.id === selected);
+  const slab = useMemo(() => item && fittedGranite(items, catalogById).covers.get(item.id), [item, items]);
   const components = useMemo(() => item ? cabinetParts(cabinetBelowSlab(item, slab), catalogById[item.type])
     .filter(part => !slab || part.id !== 'countertop') : [], [item, slab]);
   const editingParts = Boolean(item && partEdit?.itemId === item.id);
   const selectedComponent = editingParts ? components.find(part => part.id === partEdit.partId) : undefined;
   const cabinetAction = cabinetActionTools.includes(tool);
   const gaps = useMemo(() => section === 'Design' && item && !editingParts ? cabinetGaps(item, project) : noGaps, [item, project, section, editingParts]);
-  const parts = useMemo(() => cutParts(project.items), [project.items]);
+  const parts = useMemo(() => cutParts(items ?? []), [items]);
   const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
   const fabricationColumns = cutSpecificationColumns(visibleParts);
-  const projectRenders = renders.filter(render => render.project === project.id);
+  const projectRenders = renders.filter(render => render.project === project?.id);
   const currentRender = projectRenders.find(render => render.id === shownRender) ?? projectRenders[0];
-  const slug = fileSlug(project.name);
+  const slug = fileSlug(project?.name ?? '');
   const { availableModels, removedModels } = useMemo(() => {
     const removed = new Set(modelLibrary.removed);
     const all = libraryModels(modelLibrary);
@@ -315,14 +317,17 @@ function App() {
     window.addEventListener('pagehide', saveOnClose);
     let active = true;
     loadRenders().then(images => {
-      if (active) setRenders(existing => [...existing, ...images.filter(image => !existing.some(entry => entry.id === image.id))]);
+      if (active) setRenders(existing => {
+        const projectIds = new Set(libraryRef.current.projects.map(entry => entry.id));
+        return [...existing, ...images.filter(image => projectIds.has(image.project) && !existing.some(entry => entry.id === image.id))];
+      });
     }).catch(() => {});
     return () => { active = false; window.removeEventListener('pagehide', saveOnClose); };
   }, []);
 
   useEffect(() => {
-    if (cutFilter !== 'all' && !project.items.some(entry => entry.id === cutFilter)) setCutFilter('all');
-  }, [cutFilter, project.items]);
+    if (cutFilter !== 'all' && !items?.some(entry => entry.id === cutFilter)) setCutFilter('all');
+  }, [cutFilter, items]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -388,6 +393,30 @@ function App() {
     setDirty(false);
     notify(`Created ${copy.name}.`);
     return copy;
+  }
+
+  function deleteProject() {
+    const { id, name } = projectDeletion;
+    const current = libraryRef.current;
+    const projects = current.projects.filter(entry => entry.id !== id);
+    const deletingActive = current.active === id;
+    const next = { active: deletingActive ? projects[0]?.id ?? null : current.active, projects };
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch {
+      setProjectDeletion({ id, name, error: storageUnavailable });
+      return;
+    }
+    libraryRef.current = next;
+    setLibrary(next);
+    setDirty(false);
+    setProjectDeletion(null);
+    setRenders(entries => entries.filter(image => image.project !== id));
+    if (deletingActive) {
+      setHistory({ past: [], future: [] });
+      setShownRender(null);
+    }
+    notify(`Deleted ${name}.`);
+    deleteProjectRenders(id).catch(() => notify('Project deleted. Its saved renders could not be removed.'));
   }
 
   function updateProject(next, track = true) {
@@ -599,10 +628,6 @@ function App() {
     if (!brushSample) {
       if (front[field]) setBrushSample(front[field]);
       else notify('Choose a front with a handle to copy.');
-      return;
-    }
-    if (field === 'handle' && !canApplyFrontHandle(front, brushSample)) {
-      notify('Lower fronts use G-profile handles. Sample a G-profile to apply it here.');
       return;
     }
     const changes = changeFrontAppearance(item, front, field, brushSample);
@@ -858,6 +883,10 @@ function App() {
         return;
       }
       if (command) return;
+      if (key === 't') {
+        if (!event.repeat) chooseTool(nextTransformTool(tool, roomSetup ? 'structure' : 'move'));
+        return;
+      }
       if (section === 'Design' && Object.hasOwn(cabinetToolKeys, key)) {
         if (!event.repeat) chooseTool(cabinetToolKeys[key]);
         return;
@@ -938,6 +967,7 @@ function App() {
       </>}
     </header>
     {projectsPage ? <Projects projects={library.projects} open={openProject} create={() => showProjectForm(true)} duplicate={duplicateProject} importFile={openProjectFile}
+      confirmDelete={entry => setProjectDeletion({ id: entry.id, name: entry.name })}
       exportFile={entry => saveOutput('project', `${fileSlug(entry.name)}-project`, serializeProject(entry))} /> : <>
     {kitchen && <nav className="workspace-nav" aria-label="Workspace">
       <button className="room-link" onClick={showRoomSetup}><Layers3 size={16} /> Room setup</button>
@@ -1025,6 +1055,16 @@ function App() {
     </>}
     {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
     {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
+    {projectDeletion && <Modal title="Delete project" onClose={() => setProjectDeletion(null)}>
+      <div className="modal-form">
+        <p>Permanently delete <strong>{projectDeletion.name}</strong> and its saved renders?</p>
+        {projectDeletion.error && <p className="render-error" role="alert">{projectDeletion.error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="button secondary" autoFocus onClick={() => setProjectDeletion(null)}>Cancel</button>
+          <button type="button" className="button primary" onClick={deleteProject}><Trash2 size={16} /> Delete project</button>
+        </div>
+      </div>
+    </Modal>}
     {dialog === 'parameters' && <UniversalParameters current={project.cabinetParameters}
       onClose={() => setDialog(null)} onApply={applyUniversalParameters} />}
     {(dialog === 'create' || dialog === 'details') && <Modal title={dialog === 'create' ? 'New project' : 'Project details'} onClose={() => setDialog(null)}>
@@ -1061,7 +1101,7 @@ function App() {
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
       <div className="shortcuts">{[
         ['Camera forward / backward', 'W / S'], ['Camera left / right', 'A / D'], ['Raise / lower camera', 'Q / E'],
-        ['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'],
+        ['Select → Move → Rotate', 'T'], ['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'],
         ['Place beside cabinet', 'O'], ['Copy front finish', 'K'], ['Copy handle', 'J'], ['Exit placement or brush', 'Esc'],
         ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S'],
       ].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div>

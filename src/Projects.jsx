@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, Copy, FolderOpen, Plus, Search } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Copy, FolderOpen, Plus, Search, Trash2 } from 'lucide-react';
 import { finishById } from './design.js';
 import { beamFootprint, fittedWindow, perimeterWalls, roomStructure, roomWindows } from './room-structure.js';
 import { floorMaterials } from './surface-options.js';
@@ -96,7 +96,7 @@ function ProjectPlan({ project }) {
   return <canvas ref={canvas} width={322} height={178} className="project-plan" aria-hidden="true" />;
 }
 
-export function Projects({ projects, open, create, duplicate, importFile, exportFile }) {
+export function Projects({ projects, open, create, duplicate, confirmDelete, importFile, exportFile }) {
   const [query, setQuery] = useState('');
   const filter = query.trim().toLocaleLowerCase();
   const matches = project => [project.name, project.clientName].some(value => value?.toLocaleLowerCase().includes(filter));
@@ -134,6 +134,9 @@ export function Projects({ projects, open, create, duplicate, importFile, export
               }}><Copy size={14} /> Duplicate</button>
               <button type="button" className="icon-button" title="Export project" aria-label={`Export ${project.name}`} onClick={() => exportFile(project)}>
                 <ArrowDownToLine size={16} />
+              </button>
+              <button type="button" className="icon-button" title="Delete project" aria-label={`Delete ${project.name}`} aria-haspopup="dialog" onClick={() => confirmDelete(project)}>
+                <Trash2 size={16} />
               </button>
             </div>
           </div>

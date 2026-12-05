@@ -6,6 +6,12 @@ import { pickRoomElement } from './viewport-room-interactions.js';
 const up = new T.Vector3(0, 1, 0);
 export const cabinetActionTools = ['place-adjacent', 'finish-brush', 'handle-brush'];
 
+export function nextTransformTool(tool, moveTool = 'move') {
+  if (tool === 'select') return moveTool;
+  if (tool === moveTool) return 'rotate';
+  return 'select';
+}
+
 function snapPartDelta(meters, snap) {
   const step = snap ? 0.01 : 0.001;
   return Math.round(meters / step) * step;

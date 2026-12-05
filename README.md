@@ -22,11 +22,11 @@ The current build is unsigned, so Windows may display an unknown publisher promp
 
 ## Projects and room setup
 
-**My projects** shows saved designs with floor plan thumbnails. Use the search field to find a project by its name or client. Choose **New project** to enter a project name and an optional client name. Click **Duplicate** on a saved project card to copy its design and client details into a separate project. Click the project name in the editor header to edit those details.
+**My projects** shows saved designs with floor plan thumbnails. Use the search field to find a project by its name or client. Choose **New project** to enter a project name and an optional client name. Click **Duplicate** on a saved project card to copy its design and client details into a separate project. Use the trash icon and confirm to delete a project and its saved renders. Click the project name in the editor header to edit its details.
 
 Every project opens in **Room setup**. Start with an editable rectangular room. Set its dimensions, choose which perimeter walls to keep, and add interior walls if needed. Enable the floor and ceiling and use **Add beam** to set a beam's direction, width, drop, and offset. Check your layout in **2D** or **3D**, then choose **Kitchen & Furniture** to add cabinets and other models. Use **Room setup** from the design workspace to edit the room again.
 
-Left-drag to orbit in 3D and right-drag to pan at the current angle. Hold **W** or **S** to move the camera forward or backward along the floor, **A** or **D** to move left or right, and **Q** or **E** to raise or lower it. The camera keeps its viewing angle as it moves. In 2D, left-drag the background to pan.
+Left-drag to orbit in 3D and right-drag to pan at the current angle. Hold **W** or **S** to move the camera forward or backward along the floor, **A** or **D** to move left or right, and **Q** or **E** to raise or lower it. The camera keeps its viewing angle as it moves. In 2D, left-drag the background to pan. Press **T** to cycle through **Select**, **Move**, and **Rotate** in Room setup and Kitchen & Furniture, or while editing parts in Make a Cabinet.
 
 Click a room element to select it and show its orange wireframe. With **Move room elements** active, drag the selected element. A selected wall's end handles shorten or extend that end independently, and the perimeter wall fields accept exact start and end positions. Drag the selected wall body to resize the room from that side. Interior walls and pillars move across the floor, and ceiling beams slide across the room. **Snap** moves room elements in 50 mm steps. Hold **Shift** for 1 mm steps, or press **Esc** to cancel a drag.
 
@@ -52,7 +52,7 @@ Select a cabinet to see its nearest gaps along X, Y, and Z. Click a millimetre l
 
 To place one cabinet next to another, select the cabinet to move, press **O**, and point at the other cabinet. Click an orange arrow to place it flush on that side. The **Y** arrows stack the cabinets above or below each other. Side-by-side placement aligns the backs and uses the selected cabinet's current elevation and rotation.
 
-Press **K** to preview the finish under the cursor. Sample a door or drawer fascia's external finish, then click other fronts to apply it. Before applying, the preview shows the hovered and sampled finishes. Press **J** to copy a handle and its colour between fronts. The sampled handle appears beside the cursor. Lower fronts accept G-profile handles. Press **Esc** to return to Select. Each front keeps its own copied finish and handle as part of the saved project.
+Press **K** to preview the finish under the cursor. Sample a door or drawer fascia's external finish, then click other fronts to apply it. Before applying, the preview shows the hovered and sampled finishes. Press **J** to copy a handle and its colour between fronts, including from an upper cabinet to a lower door or drawer. The sampled handle appears beside the cursor. Press **Esc** to return to Select. Each front keeps its own copied finish and handle as part of the saved project.
 
 The **Filler** category has a flat horizontal plywood panel and an upright vertical plywood panel. The **Granite** category has an upright stone slab. Place each panel as its own object, then set its dimensions, thickness, position, and rotation in the Inspector. Choose black, grey, or brown granite for the slab. You can also add a vertical slab from a lower cabinet’s **Countertop and sink** controls.
 
@@ -65,7 +65,7 @@ Choose **Build** beside **Universal Parameters** for a top view of the counterto
 5. Select a lower cabinet to add granite or a sink. Pick the countertop material, slab thickness, and separate left and right overhangs in **Countertop and sink**. Open the **Room** tab to choose wall paint, backsplash tile layout and texture, and the floor material and color.
 6. Open **Cut list** to review the panel schedule and export a CSV. The schedule includes resized cabinet parts, plywood fillers, and granite slabs with their selected material. Verify joinery, hardware, edge banding, cutouts, and site dimensions before fabrication.
 
-Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors use aluminium G-profile handles fitted along the top edge of each front.
+Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors start with aluminium G-profile handles fitted along the top edge of each front.
 
 ## CPU rendering
 

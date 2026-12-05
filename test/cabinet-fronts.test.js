@@ -42,7 +42,27 @@ test('a copied handle preserves its profile and color on just one front and can 
   assert.equal(hardware.frontId, 'door-1-1');
   assert.deepEqual(applied.partEdits['door-1-1-handle'], { x: 15 });
   assert.equal(front(applied, 'door-1-2').handle, 'aluminium');
-  assert.equal(changeFrontAppearance(applied, front(applied, 'door-1-2'), 'handle', 'bar'), null);
+  assert.equal(changeFrontAppearance(applied, front(applied, 'door-1-2'), 'handle', 'unknown'), null);
   const [reopened] = parseProjectFile(serializeProject({ ...emptyProject('Copied hardware'), items: [applied] })).items;
   assert.equal(front(reopened, 'door-1-1').handle, 'champagne');
+});
+
+test('lower doors and drawer fascias retain a copied upper bar pull after reopening', () => {
+  const upper = makeItem('wall', { cabinetOptions: { upperHandle: 'bar' } });
+  const source = front(upper, 'door-1-1');
+  const hardware = front(upper, source.handleId);
+  for (const [type, targetId, neighbourId] of [
+    ['full-double-door', 'door-1-1', 'door-1-2'],
+    ['full-three-drawer', 'drawer-1-face', 'drawer-2-face'],
+  ]) {
+    const item = makeItem(type);
+    const change = changeFrontAppearance(item, front(item, targetId), 'handle', source.handle);
+    const [saved] = parseProjectFile(serializeProject({ ...emptyProject('Copied bar pull'), items: [{ ...item, ...change }] })).items;
+    const face = front(saved, targetId);
+    const copied = front(saved, face.handleId);
+    assert.equal(face.handle, 'bar');
+    assert.equal(copied.style, hardware.style);
+    assert.equal(copied.color, hardware.color);
+    assert.equal(front(saved, neighbourId).handle, 'aluminium');
+  }
 });

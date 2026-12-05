@@ -7,6 +7,7 @@ import { baseSections, createCabinetPreset, instantiateModel, modelCategories } 
 import { ModelLibrary } from './ModelLibrary.jsx';
 import { ModelSettings } from './ModelSettings.jsx';
 import { Viewport } from './Viewport.jsx';
+import { nextTransformTool } from './viewport-interactions.js';
 import { normalizeRotation } from './viewport-math.js';
 
 const workbench = {
@@ -135,6 +136,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
       if (key === 'r' && view === '3D') chooseTool('orbit');
       if (key === 'v' && editing) chooseTool('select');
       if (key === 'm' && editing) chooseTool('move');
+      if (key === 't' && !event.repeat && editing) chooseTool(nextTransformTool(tool));
       if (event.code === 'Space' && item && (!editing || selected) && !event.target.closest?.('button:focus-visible, a:focus-visible')) {
         event.preventDefault();
         if (!event.repeat) {
