@@ -862,7 +862,8 @@ function App() {
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
             view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
-            onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom} />
+            onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom}
+            keyboardNavigation={!dialog && (roomSetup || section === 'Design')} />
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
             {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag an element to move it. Drag a selected wall’s ends to resize.</div>}
@@ -958,7 +959,12 @@ function App() {
       </div>}
     </Modal>}
     {dialog === 'help' && <Modal title="Viewport shortcuts" onClose={() => setDialog(null)}>
-      <div className="shortcuts">{[['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'], ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S']].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="modal-hint">Left-drag to orbit in 3D, right-drag to pan, and scroll to zoom. In Move or Rotate mode, drag the selected element or a handle to edit it.</p>
+      <div className="shortcuts">{[
+        ['Camera forward / backward', 'W / S'], ['Camera left / right', 'A / D'], ['Raise / lower camera', 'Q / E'],
+        ['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'],
+        ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S'],
+      ].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div>
+      <p className="modal-hint">Hold the camera keys to move in 3D. Left-drag to orbit, right-drag to pan, and scroll to zoom. In Move or Rotate mode, drag the selected element or a handle to edit it.</p>
     </Modal>}
   </div>}
   {paintingOpen !== null && <div hidden={!paintingOpen}>

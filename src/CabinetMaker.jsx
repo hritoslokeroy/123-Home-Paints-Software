@@ -178,7 +178,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
         <section className="viewport" aria-label="Cabinet workbench">
           <Viewport ref={viewport} project={scene} selected={itemId} partMode={editing} selectedPart={selected?.id ?? null}
             view={view} wireframe={wireframe} tool={activeTool} snap={snap} roomSetup={false} onTransform={updateItem} onPartTransform={updatePart}
-            onSelect={(_id, partId) => { if (editing) selectPart(partId); }} />
+            keyboardNavigation={!form} onSelect={(_id, partId) => { if (editing) selectPart(partId); }} />
           <div className="viewport-top"><div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Top view'}</div>
             <IconButton icon={Maximize} label="Fit cabinet to viewport" className="fit-button" size={17} disabled={!item} onClick={fitCabinet} /></div>
           <div className="tool-dock" aria-label="Cabinet viewport tools">

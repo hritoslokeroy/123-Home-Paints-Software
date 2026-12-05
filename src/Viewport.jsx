@@ -6,6 +6,7 @@ import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
 import { addModelEdges } from './viewport-edges';
+import { bindCameraNavigation } from './viewport-camera-navigation';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
 import { bindRoomInteractions } from './viewport-room-interactions';
@@ -85,7 +86,7 @@ export async function createThumbnails(entries) {
 
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-  onSelect, onTransform, onPartTransform, onZoom,
+  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
@@ -93,7 +94,7 @@ export const Viewport = forwardRef(function Viewport({
   const [error, setError] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-    onSelect, onTransform, onPartTransform, onZoom };
+    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation };
   const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
@@ -177,17 +178,20 @@ export const Viewport = forwardRef(function Viewport({
     let drawFrame = 0;
     let fittedDistance = 0;
     let enclosedHeight = props.current.project.room.height;
+    const keyboard = bindCameraNavigation(controls, () => props.current.keyboardNavigation, invalidate);
     function invalidate() {
       if (!drawFrame) drawFrame = requestAnimationFrame(draw);
     }
-    function draw() {
+    function draw(time) {
       drawFrame = 0;
+      const movingCamera = keyboard.update(time);
       if (controls.enabled) controls.update();
       applyRoomVisibility(g.camera);
       g.camera.updateMatrixWorld();
       layoutRoomOutline();
       layoutGizmos();
       renderer.render(scene, g.camera);
+      if (movingCamera) invalidate();
     }
     function applyRoomVisibility(camera) {
       const isPlan = camera.isOrthographicCamera === true;
@@ -348,6 +352,7 @@ export const Viewport = forwardRef(function Viewport({
     const roomInteractions = bindRoomInteractions(g, props);
     const interactions = bindViewportInteractions(g, props, roomInteractions);
     function cancelInteraction() {
+      keyboard.stop();
       interactions.cancel();
       roomInteractions.cancel();
     }
@@ -537,6 +542,7 @@ export const Viewport = forwardRef(function Viewport({
     return () => {
       graphics.current = null;
       observer.disconnect();
+      keyboard.dispose();
       interactions.dispose();
       roomInteractions.dispose();
       cancelAnimationFrame(drawFrame);
