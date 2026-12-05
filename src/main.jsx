@@ -1,15 +1,18 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDownToLine, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Crosshair, Folder, Hand, Image, Layers3, Maximize, Minus,
+  ArrowDownToLine, ArrowLeftRight, Box, Camera, Check, ChevronDown, ChevronRight,
+  CircleHelp, ClipboardList, Copy, Crosshair, Folder, GripHorizontal, Hand, Image, Layers3, Maximize, Minus,
   MousePointer2, Move, Orbit, Paintbrush, PanelsTopLeft, Plus, Redo2, RotateCw, Ruler, Settings2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
-import { cabinetParts, changeCabinetPart, hasCabinetParts } from './cabinet-parts';
-import { applyCabinetParameters, catalogById, cutCsv, cutParts, cutSpecificationColumns, emptyProject, makeItem, sampleProject } from './design';
+import { cabinetParts, canApplyFrontHandle, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
+import { upperHandleOptions } from './cabinet-options';
+import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap } from './cabinet-placement';
+import { applyCabinetParameters, catalogById, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
+import { CabinetGapFields } from './ViewportCabinetTools';
 import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields, ViewModes } from './EditorFields';
 import { CabinetMaker } from './CabinetMaker';
 import { builtGraniteType, cabinetBelowSlab, fittedGranite } from './granite-build';
@@ -32,6 +35,7 @@ import {
   countertopSettings, defaultWallColor, floorMaterials, graniteMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
 } from './surface-options';
 import { normalizeRotation } from './viewport-math';
+import { cabinetActionTools } from './viewport-interactions';
 import './style.css';
 
 const PaintingStudio = lazy(() => import('./painting/PaintingStudio.jsx'));
@@ -48,7 +52,10 @@ const selectTool = ['select', MousePointer2, 'Select (V)'];
 const rotateTool = ['rotate', RotateCw, 'Rotate selection'];
 const navigationTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
 const roomTools = [selectTool, ['structure', Move, 'Move room elements (M)'], rotateTool, ...navigationTools];
-const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, ...navigationTools];
+const cabinetToolKeys = { o: 'place-adjacent', k: 'finish-brush', j: 'handle-brush' };
+const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, ...navigationTools,
+  ['place-adjacent', ArrowLeftRight, 'Place beside cabinet (O)'], ['finish-brush', Paintbrush, 'Copy front finish (K)'], ['handle-brush', GripHorizontal, 'Copy handle (J)']];
+const noGaps = [];
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
 function loadProjects() {
@@ -164,7 +171,7 @@ function RoomSetup({ project, updateRoom, roomControls }) {
   </aside>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet, onAddVerticalSlab, roomControls, onBuild }) {
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet, onAddVerticalSlab, roomControls, onBuild, gaps, onGapChange }) {
   const room = project.room;
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
@@ -174,6 +181,7 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
     <div className="inspect-scroll">
       {mode === 'Object' && item && <ModelSettings item={item} thumbnails={thumbnails} focusSelection={focusSelection}
         updateItem={updateItem} cabinet={cabinet} remove={remove} onAddVerticalSlab={onAddVerticalSlab} onBuild={onBuild}>
+          <CabinetGapFields key={item.id} gaps={gaps} onChange={onGapChange} />
           <section className="inspect-section">
             <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
             <div className="dimension-grid placement">
@@ -218,6 +226,7 @@ function App() {
   const [view, setView] = useState('3D');
   const [wireframe, setWireframe] = useState(true);
   const [tool, setTool] = useState('select');
+  const [brushSample, setBrushSample] = useState(null);
   const [snap, setSnap] = useState(true);
   const [zoom, setZoom] = useState(100);
   const [section, setSection] = useState('Projects');
@@ -258,6 +267,8 @@ function App() {
     .filter(part => !slab || part.id !== 'countertop') : [], [item, slab]);
   const editingParts = Boolean(item && partEdit?.itemId === item.id);
   const selectedComponent = editingParts ? components.find(part => part.id === partEdit.partId) : undefined;
+  const cabinetAction = cabinetActionTools.includes(tool);
+  const gaps = useMemo(() => section === 'Design' && item && !editingParts ? cabinetGaps(item, project) : noGaps, [item, project, section, editingParts]);
   const parts = useMemo(() => cutParts(project.items), [project.items]);
   const visibleParts = cutFilter === 'all' ? parts : parts.filter(part => part.id === cutFilter);
   const fabricationColumns = cutSpecificationColumns(visibleParts);
@@ -285,6 +296,13 @@ function App() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [kitchen, availableModels, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
+
+  useEffect(() => {
+    if (cabinetAction && (section !== 'Design' || (tool === 'place-adjacent' && !isCabinet(item)))) {
+      setTool('select');
+      setBrushSample(null);
+    }
+  }, [cabinetAction, section, tool, item]);
 
   useEffect(() => {
     try {
@@ -483,6 +501,16 @@ function App() {
   }
 
   function chooseTool(nextTool) {
+    if (nextTool === 'place-adjacent' && !isCabinet(item)) {
+      notify('Select the cabinet you want to place.');
+      return;
+    }
+    const nextCabinetAction = cabinetActionTools.includes(nextTool);
+    if (cabinetAction || nextCabinetAction) setBrushSample(null);
+    if (nextCabinetAction) {
+      if (nextTool === 'place-adjacent') setPartEdit(null);
+      if (tool === nextTool) nextTool = 'select';
+    }
     setTool(nextTool);
     viewport.current?.focus();
   }
@@ -517,6 +545,52 @@ function App() {
     if (!original) return;
     const update = changeCabinetPart(original, partId, changes);
     if (update) updateItem(itemId, update);
+  }
+
+  function editCabinetGap(side, value) {
+    if (!Number.isFinite(value) || value < 0) {
+      notify('Enter a gap of 0 mm or more.');
+      return;
+    }
+    const current = projectRef.current;
+    const source = current.items.find(entry => entry.id === selected);
+    if (!isCabinet(source)) return;
+    const changes = moveForGap(source, cabinetGaps(source, current), side, value);
+    if (changes) updateItem(source.id, changes);
+    else notify('This gap would move the cabinet through a nearby surface or beyond its placement range.');
+  }
+
+  function placeCabinetBeside(targetId, side) {
+    const { items } = projectRef.current;
+    const source = items.find(entry => entry.id === selected);
+    const target = items.find(entry => entry.id === targetId);
+    const changes = adjacentPlacement(source, target, side);
+    if (!changes) {
+      notify('That side is outside the cabinet placement range.');
+      return;
+    }
+    updateItem(source.id, changes);
+    chooseTool('select');
+    notify(`Cabinet placed ${side} of ${target.name}.`);
+  }
+
+  function applyFrontBrush(id, frontId) {
+    const item = projectRef.current.items.find(entry => entry.id === id);
+    if (!isCabinet(item)) return;
+    const front = cabinetParts(item, catalogById[item.type]).find(part => part.id === frontId && part.style === 'slab');
+    if (!front) return;
+    const field = tool === 'finish-brush' ? 'externalFinish' : 'handle';
+    if (!brushSample) {
+      if (front[field]) setBrushSample(front[field]);
+      else notify('Choose a front with a handle to copy.');
+      return;
+    }
+    if (field === 'handle' && !canApplyFrontHandle(front, brushSample)) {
+      notify('Lower fronts use G-profile handles. Sample a G-profile to apply it here.');
+      return;
+    }
+    const changes = changeFrontAppearance(item, front, field, brushSample);
+    if (changes) updateItem(id, changes);
   }
 
   function rotateSelection() {
@@ -768,6 +842,10 @@ function App() {
         return;
       }
       if (command) return;
+      if (section === 'Design' && Object.hasOwn(cabinetToolKeys, key)) {
+        if (!event.repeat) chooseTool(cabinetToolKeys[key]);
+        return;
+      }
       if (event.code === 'Space' && (roomSelection || (!roomSetup && (editingParts ? selectedComponent : item)))) {
         if (event.target.closest?.('button:focus-visible, a:focus-visible')) return;
         event.preventDefault();
@@ -785,7 +863,8 @@ function App() {
       }
       if (key === 'escape') {
         viewport.current?.cancelInteraction();
-        if (roomSetup) setRoomSelection(null);
+        if (cabinetAction) chooseTool('select');
+        else if (roomSetup) setRoomSelection(null);
         else if (editingParts) setPartEdit(null);
         else select(null);
       }
@@ -807,6 +886,9 @@ function App() {
   </button>;
   const wallEditorButton = <button type="button" className="button secondary" onClick={openWallEditor}><PanelsTopLeft size={15} /> Wall editor</button>;
   const openBuild = () => setSection('Build');
+  const brushName = tool === 'finish-brush' ? finishById[brushSample]?.name : upperHandleOptions[brushSample]?.name;
+  const cabinetHint = tool === 'place-adjacent' ? 'Point to another cabinet and choose a side.'
+    : brushName ? `${brushName} · Click fronts to apply.` : tool === 'finish-brush' ? 'Click a front to copy its finish.' : 'Click a front or handle to copy the handle.';
   const roomControls = { selection: roomSelection, onSelect: selectRoomElement, onTransform: moveRoomElement,
     onRotate: rotateSelection, onRemove: remove, onWallEditor: openWallEditor };
 
@@ -863,9 +945,11 @@ function App() {
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
             view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom}
-            keyboardNavigation={!dialog && (roomSetup || section === 'Design')} />
+            keyboardNavigation={!dialog && (roomSetup || section === 'Design')} gaps={cabinetAction ? noGaps : gaps}
+            onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} />
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
+            {section === 'Design' && cabinetAction && <div className="cabinet-tool-hint" role="status">{cabinetHint} <kbd>Esc</kbd></div>}
             {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag an element to move it. Drag a selected wall’s ends to resize.</div>}
             <IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} />
           </div>
@@ -881,7 +965,7 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} roomControls={roomControls} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} roomControls={roomControls} onBuild={openBuild} onAddVerticalSlab={modelLibrary.removed.includes('vertical-granite-slab') ? undefined : addVerticalSlab} cabinet={{
+        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} roomControls={roomControls} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} roomControls={roomControls} onBuild={openBuild} gaps={gaps} onGapChange={editCabinetGap} onAddVerticalSlab={modelLibrary.removed.includes('vertical-granite-slab') ? undefined : addVerticalSlab} cabinet={{
           editing: editingParts, components, slab, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
         }} />}
@@ -962,6 +1046,7 @@ function App() {
       <div className="shortcuts">{[
         ['Camera forward / backward', 'W / S'], ['Camera left / right', 'A / D'], ['Raise / lower camera', 'Q / E'],
         ['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'],
+        ['Place beside cabinet', 'O'], ['Copy front finish', 'K'], ['Copy handle', 'J'], ['Exit placement or brush', 'Esc'],
         ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S'],
       ].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div>
       <p className="modal-hint">Hold the camera keys to move in 3D. Left-drag to orbit, right-drag to pan, and scroll to zoom. In Move or Rotate mode, drag the selected element or a handle to edit it.</p>

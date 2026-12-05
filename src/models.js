@@ -122,6 +122,7 @@ export async function prepareLaminateTextures(items) {
     ids.add(item.finish);
     ids.add(item.cabinetOptions?.internalFinish);
     ids.add(item.cabinetOptions?.externalFinish);
+    for (const part of Object.values(item.partEdits ?? {})) ids.add(part.externalFinish);
   }
   const pending = [];
   for (const id of ids) {
@@ -269,7 +270,7 @@ function buildCabinet(root, item, template, body, covered) {
 
   function buildBoard(group, part, baseMaterial) {
     const inner = part.cut && interior ? interior : baseMaterial;
-    const outer = exterior ?? baseMaterial;
+    const outer = part.externalFinish ? finishMaterial(part.externalFinish) : exterior ?? baseMaterial;
     if (part.cutout) {
       cutoutPanel(group, part.size, part.cutout, inner);
       return;
@@ -287,7 +288,8 @@ function buildCabinet(root, item, template, body, covered) {
     const offset = partOffset(item, part.id);
     const baseYaw = part.yaw ?? 0;
     const edit = item.partEdits?.[part.id];
-    group.userData = { itemId: item.id, partId: part.id, partOrigin: origin, baseYaw };
+    group.userData = { itemId: item.id, partId: part.id, partOrigin: origin, baseYaw,
+      frontId: part.style === 'slab' ? part.id : part.frontId };
     group.position.set(origin.x + m(offset.x), origin.y + m(offset.y), origin.z + m(offset.z));
     group.rotation.copy(modelEuler({ ...edit, rotation: baseYaw + (edit?.rotation ?? 0) }));
     (groups.get(part.parent) ?? root).add(group);
@@ -307,8 +309,9 @@ function buildCabinet(root, item, template, body, covered) {
       }
       case 'handle': {
         const length = m(part.length);
-        box(group, length, 0.011, 0.012, 0, 0, 0.022, brass, true);
-        for (const sign of [-1, 1]) box(group, 0.007, 0.007, 0.022, sign * length * 0.34, 0, 0.012, brass);
+        const material = standard(part.color, 0.38, 0.55);
+        box(group, length, 0.011, 0.012, 0, 0, 0.022, material, true);
+        for (const sign of [-1, 1]) box(group, 0.007, 0.007, 0.022, sign * length * 0.34, 0, 0.012, material);
         break;
       }
       case 'countertop': {

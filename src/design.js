@@ -115,8 +115,8 @@ export function emptyProject(name, clientName = '') {
   return { id: crypto.randomUUID(), name, room: { ...defaultRoom }, items: [], staged: false, ...(clientName && { clientName }) };
 }
 
-function cutSpecifications(item, exteriorFace) {
-  const { externalFinish, internalFinish, interiorEdgebanding, exteriorEdgebanding, ply } = item.cabinetOptions ?? {};
+function cutSpecifications(item, exteriorFace, externalFinish = item.cabinetOptions?.externalFinish) {
+  const { internalFinish, interiorEdgebanding, exteriorEdgebanding, ply } = item.cabinetOptions ?? {};
   const edgebanding = exteriorFace ? exteriorEdgebanding : interiorEdgebanding;
   return {
     ...(ply === 'bwp' && { core: 'BWP plywood' }),
@@ -151,7 +151,8 @@ export function cutParts(items) {
     for (const component of cabinetParts(cabinetBelowSlab(item, slab), template)) {
       if (!component.cut || (slab && component.style === 'countertop')) continue;
       const finish = component.style === 'slab' ? item.finish : component.material === 'skirting' ? template.skirtingFinish : template.caseFinish ?? item.finish;
-      const specifications = component.style === 'countertop' ? {} : cutSpecifications(item, component.exteriorFace);
+      const override = component.style === 'slab' ? item.partEdits?.[component.id]?.externalFinish : undefined;
+      const specifications = component.style === 'countertop' ? {} : cutSpecifications(item, component.exteriorFace, override);
       const [part, length, width, thickness, material = specifications.externalFinish ?? specifications.internalFinish ?? finishById[finish].name] = component.cut;
       const key = JSON.stringify([part, length, width, thickness, material, specifications]);
       const previous = rows.get(key);

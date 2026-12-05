@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { catalogById } from './design';
+import { isCabinet } from './cabinet-placement';
 import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
@@ -10,10 +11,12 @@ import { bindCameraNavigation } from './viewport-camera-navigation';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
 import { bindRoomInteractions } from './viewport-room-interactions';
+import { positionCabinetTools, ViewportCabinetTools } from './ViewportCabinetTools';
 import { insideRoom, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
 
 const minZoom = 0.45;
 const maxZoom = 5;
+const noGaps = [];
 
 function localBounds(model) {
   model.updateWorldMatrix(true, true);
@@ -86,15 +89,19 @@ export async function createThumbnails(entries) {
 
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation,
+  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
   const props = useRef(null);
+  const cabinetOverlay = useRef(null);
   const [error, setError] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
+  const [placementTarget, setPlacementTarget] = useState(null);
+  const target = tool === 'place-adjacent' && placementTarget !== selected ? project.items.find(item => item.id === placementTarget) : null;
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation };
+    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront,
+    onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); } };
   const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
@@ -190,6 +197,7 @@ export const Viewport = forwardRef(function Viewport({
       g.camera.updateMatrixWorld();
       layoutRoomOutline();
       layoutGizmos();
+      positionCabinetTools(cabinetOverlay.current, g.camera, host.clientWidth, host.clientHeight, props.current.gaps, controls.enabled);
       renderer.render(scene, g.camera);
       if (movingCamera) invalidate();
     }
@@ -453,7 +461,7 @@ export const Viewport = forwardRef(function Viewport({
       fit();
     }
     function rebuildItems() {
-      interactions.cancel();
+      interactions.cancelModelDrag();
       const current = props.current.project.items;
       const { covers, holes } = fittedGranite(current, catalogById);
       const next = new Map(current.map(item => {
@@ -473,6 +481,7 @@ export const Viewport = forwardRef(function Viewport({
         const model = buildModel(item, { slab, holes: cutouts });
         itemModels.set(item.id, { item, model, layout });
         items.add(model);
+        model.updateMatrixWorld(true);
       }
       prepareLaminateTextures(current).then(() => {
         if (graphics.current === g) invalidate();
@@ -570,6 +579,8 @@ export const Viewport = forwardRef(function Viewport({
   useEffect(() => graphics.current?.invalidate(), [roomSelection]);
   useEffect(() => graphics.current?.frame(), [view, project.id]);
   useEffect(() => graphics.current?.updateWireframe(), [view, wireframe, roomSetup]);
+  useEffect(() => { setPlacementTarget(null); }, [tool, selected, project.id]);
+  useEffect(() => graphics.current?.invalidate(), [gaps, target]);
   useEffect(() => {
     const g = graphics.current;
     g?.cancelInteraction();
@@ -577,6 +588,8 @@ export const Viewport = forwardRef(function Viewport({
   }, [tool, roomSetup]);
 
   return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={`${view} room design viewport`}>
+    {!error && (gaps.length > 0 || target) && <ViewportCabinetTools overlay={cabinetOverlay} gaps={gaps} target={target}
+      onGapChange={onGapChange} onPlace={onPlace} />}
     {error && <div className="scene-error">
       <p>WebGL is unavailable. You can still render with the CPU, edit through the Inspector, and export cut lists.</p>
       {window.visualizerDesktop && !softwareGraphics && <button className="button secondary" onClick={() => {

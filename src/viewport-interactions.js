@@ -4,6 +4,7 @@ import { axisProjection, dragCoordinate, modelEuler, normalizeRotation, rotateOn
 import { pickRoomElement } from './viewport-room-interactions.js';
 
 const up = new T.Vector3(0, 1, 0);
+export const cabinetActionTools = ['place-adjacent', 'finish-brush', 'handle-brush'];
 
 function snapPartDelta(meters, snap) {
   const step = snap ? 0.01 : 0.001;
@@ -40,10 +41,18 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     if (!hit) return null;
     let model = hit.object;
     while (model && !model.userData.itemId) model = model.parent;
+    const frontId = model?.userData.frontId;
     const { partMode, selected } = props.current;
-    if (partMode && model?.userData.itemId === selected) return { model, distance: hit.distance };
+    if (partMode && model?.userData.itemId === selected) return { model, frontId, distance: hit.distance };
     while (model?.userData.partId) model = model.parent;
-    return { model, distance: hit.distance };
+    return { model, frontId, distance: hit.distance };
+  }
+
+  function cabinetHit() {
+    const model = modelAtPointer();
+    if (!model) return null;
+    const room = props.current.onRoomSelect ? pickRoomElement(viewport, raycaster, props.current.roomSelection) : null;
+    return room && room.distance < model.distance ? null : { id: model.model?.userData.itemId, frontId: model.frontId };
   }
 
   function planePoint(plane) {
@@ -60,6 +69,10 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     canvas.focus({ preventScroll: true });
     const { tool, selected, selectedPart, partMode, roomSelection, onSelect } = props.current;
     cast(event);
+    if (cabinetActionTools.includes(tool)) {
+      press = { id: event.pointerId, x: event.clientX, y: event.clientY, mode: tool, cabinet: cabinetHit() };
+      return;
+    }
     viewport.layoutGizmos();
     gizmos.root.updateMatrixWorld(true);
     const handle = gizmos.selectHandle(raycaster);
@@ -96,6 +109,11 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
   }
 
   function move(event) {
+    if (!press && event.buttons === 0 && props.current.tool === 'place-adjacent') {
+      cast(event);
+      const cabinet = cabinetHit();
+      if (cabinet?.id) props.current.onHoverCabinet(cabinet.id);
+    }
     if (event.pointerId !== press?.id) return;
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) press.moved = true;
     if (!drag || !press.moved) return;
@@ -142,7 +160,7 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
 
   function end(event) {
     if (event.pointerId !== press?.id) return;
-    const { target, room, x, y, moved } = press;
+    const { target, room, x, y, moved, mode, cabinet } = press;
     const changes = drag?.changes;
     const captured = Boolean(drag);
     const { itemId = null, partId = null } = target?.userData ?? {};
@@ -152,7 +170,11 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     if (changes && partId) props.current.onPartTransform(itemId, partId, changes);
     else if (changes) props.current.onTransform(itemId, changes);
     else if (!moved && Math.hypot(event.clientX - x, event.clientY - y) < 5) {
-      if (room) props.current.onRoomSelect(room.selection);
+      if (mode === 'place-adjacent') {
+        if (cabinet?.id) props.current.onHoverCabinet(cabinet.id);
+      } else if (mode) {
+        if (cabinet?.frontId) props.current.onApplyFront?.(cabinet.id, cabinet.frontId);
+      } else if (room) props.current.onRoomSelect(room.selection);
       else props.current.onSelect(itemId, partId);
     }
   }
@@ -180,6 +202,9 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
   for (const [event, listener] of Object.entries(listeners)) canvas.addEventListener(event, listener, true);
   return {
     cancel,
+    cancelModelDrag() {
+      if (!press?.mode) cancel();
+    },
     cancelIfSelectionChanged(id, partId, partMode) {
       if (!drag) return;
       const { itemId, partId: draggedPart = null } = drag.target.userData;

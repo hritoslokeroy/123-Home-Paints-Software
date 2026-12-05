@@ -5,7 +5,7 @@ export const lowerHandleOptions = {
 };
 
 export const upperHandleOptions = {
-  bar: { name: 'Brass bar pull', style: 'handle' },
+  bar: { name: 'Brass bar pull', style: 'handle', color: '#ab8150' },
   ...lowerHandleOptions,
   none: { name: 'Handleless' },
 };

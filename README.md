@@ -48,6 +48,12 @@ Open **Universal Parameters** below **Kitchen & Furniture** to apply finishes, u
 
 Select a cabinet and open **External finish** or **Internal finish** under **Laminates** in the inspector. Choose **Century**, **Virgo**, or **Acrylic** and search by name or product code. The same library is available in **Make a Cabinet** and **Universal Parameters**. Catalogue swatch images are bundled for use in the 3D viewport and CPU renders. The cut list records the selected finish references.
 
+Select a cabinet to see its nearest gaps along X, Y, and Z. Click a millimetre label, type a new gap, and press **Enter** to move the selected cabinet. Measurements use the cabinet body dimensions and the room's wall, floor, and ceiling positions. The **Cabinet gaps** section lists all available gaps, including elevation in the 2D floor plan.
+
+To place one cabinet next to another, select the cabinet to move, press **O**, and point at the other cabinet. Click an orange arrow to place it flush on that side. Side-by-side placement aligns the backs and uses the selected cabinet's current elevation and rotation.
+
+Press **K** to sample a door or drawer fascia's external finish. Click other fronts to apply it. Press **J** to copy a handle and its colour between fronts. Lower fronts accept G-profile handles. Press **Esc** to return to Select. Each front keeps its own copied finish and handle as part of the saved project.
+
 The **Filler** category has a flat horizontal plywood panel and an upright vertical plywood panel. The **Granite** category has an upright stone slab. Place each panel as its own object, then set its dimensions, thickness, position, and rotation in the Inspector. Choose black, grey, or brown granite for the slab. You can also add a vertical slab from a lower cabinet’s **Countertop and sink** controls.
 
 Choose **Build** beside **Universal Parameters** for a top view of the countertop. The layout starts from the base cabinet footprints. Touching sections on the same level join into one slab, so L-shaped layouts keep their inside corner and separate islands stay independent. Drag a section or its corners to edit it, or enter exact dimensions and angles. Choose a granite texture and thickness, then **Generate** to place the slab. Sink cutouts update as the layout changes. The cut list includes the slab outline and cutouts in millimeters relative to the slab center.

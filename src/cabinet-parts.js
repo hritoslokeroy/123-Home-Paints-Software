@@ -25,6 +25,23 @@ export function changeCabinetPart(item, id, changes) {
   return { partEdits: { ...item.partEdits, [id]: { ...previous, ...changes } } };
 }
 
+export function canApplyFrontHandle(front, handle) {
+  return Object.hasOwn(front.upper ? upperHandleOptions : lowerHandleOptions, handle);
+}
+
+export function changeFrontAppearance(item, front, field, value) {
+  if (front.style !== 'slab' || front[field] === value) return null;
+  if (field === 'handle' && !canApplyFrontHandle(front, value)) return null;
+  const change = changeCabinetPart(item, front.id, { [field]: value });
+  const oldHandle = item.partEdits?.[front.handleId];
+  if (change && field === 'handle' && oldHandle?.deleted) {
+    const { deleted: _, ...edit } = oldHandle;
+    if (Object.keys(edit).length) change.partEdits[front.handleId] = edit;
+    else delete change.partEdits[front.handleId];
+  }
+  return change;
+}
+
 export function partDimensionLimits(item, part, field) {
   if (field === 'height' && part.style === 'countertop') return [minCountertopThickness, maxCountertopThickness(item)];
   if (part.cutout && field !== 'height') {
@@ -81,16 +98,25 @@ export function cabinetParts(item, template) {
     });
     const [label, axes, ...material] = cut ?? [];
     const cutRow = cut && [label, ...axes.map(axis => size[axis]), ...material];
-    const exterior = options.style === 'slab' ? { exteriorFace: 'fascia' } : {};
+    const exterior = options.style === 'slab' ? {
+      exteriorFace: 'fascia', externalFinish: edit?.externalFinish ?? item.cabinetOptions?.externalFinish ?? item.finish,
+    } : {};
     return add(id, name, position, { size, cut: cutRow, ...exterior, ...options });
   }
 
   function frontHandle(id, name, face, upper = false, hinge = -1) {
     if (!face) return;
+    const options = upper ? upperHandleOptions : lowerHandleOptions;
     const { upperHandle, lowerHandle } = item.cabinetOptions ?? {};
-    const choice = upper ? upperHandleOptions[upperHandle] ?? upperHandleOptions.bar
-      : lowerHandleOptions[lowerHandle] ?? lowerHandleOptions.aluminium;
-    if (!choice.style) return;
+    const override = item.partEdits?.[face.id]?.handle;
+    const preferred = upper ? upperHandle : lowerHandle;
+    const handle = Object.hasOwn(options, override) ? override : Object.hasOwn(options, preferred) ? preferred : upper ? 'bar' : 'aluminium';
+    const choice = options[handle];
+    face.upper = upper;
+    face.handleId = id;
+    face.handle = null;
+    if (!choice.style || item.partEdits?.[id]?.deleted) return;
+    face.handle = handle;
     const [width, height, depth] = face.size;
     const x = face.center ?? 0, z = depth / 2 + (face.centerZ ?? 0);
     const edgePull = choice.style === 'g-profile';
@@ -98,7 +124,7 @@ export function cabinetParts(item, template) {
       : [x - hinge * Math.max(0, width / 2 - 76), (type === 'wall' ? -1 : 1) * Math.max(0, height / 2 - 80), z + 5];
     const length = edgePull ? Math.max(1, width - 4) : Math.min(120, width * 0.66);
     add(id, name + (edgePull ? ' G-profile handle' : ' handle'), position, {
-      parent: face.id, style: choice.style, color: choice.color, inverted: edgePull && upper, length: item.partEdits?.[id]?.width ?? length,
+      parent: face.id, frontId: face.id, style: choice.style, color: choice.color, inverted: edgePull && upper, length: item.partEdits?.[id]?.width ?? length,
     });
   }
 

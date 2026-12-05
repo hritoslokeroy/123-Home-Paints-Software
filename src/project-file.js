@@ -16,6 +16,7 @@ const fullBaseVersion = 7;
 const customPanelVersion = 8;
 const cabinetParametersVersion = 9;
 const workshopVersion = 10;
+const cabinetFrontsVersion = 11;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -43,13 +44,14 @@ export function serializeProject(project) {
   const hasCustomPanels = project.items.some(item => catalogById[item.type]?.panelCutAxes
     || Object.values(item.partEdits ?? {}).some(edit => partDimensions.some(field => edit?.[field] !== undefined)));
   const hasCabinetParameters = project.cabinetParameters !== undefined || project.items.some(item => item.cabinetOptions !== undefined);
+  const hasCabinetFronts = project.items.some(item => Object.values(item.partEdits ?? {}).some(edit => edit?.externalFinish !== undefined || edit?.handle !== undefined));
   const structure = room.structure;
   const hasDesignChanges = room.wallFinishes !== undefined || structure?.wallRuns !== undefined || structure?.floorAngle !== undefined
     || structure?.ceilingAngle !== undefined || structure?.pillars?.some(pillar => pillar.angle !== undefined)
     || structure?.partitions?.some(wall => !between(wall.length, 300, 17000) || !between(wall.x, -6000, 6000) || !between(wall.z, -6000, 6000))
     || structure?.beams?.some(beam => beam.angle !== undefined) || Object.values(structure?.windows ?? {}).some(window => window.turns !== undefined)
     || project.items.some(item => item.type === builtGraniteType || Object.values(item.partEdits ?? {}).some(edit => ['rotation', 'rotationX', 'rotationZ'].some(field => edit?.[field] !== undefined)));
-  const version = hasDesignChanges ? workshopVersion : hasCabinetParameters ? cabinetParametersVersion : hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion
+  const version = hasCabinetFronts ? cabinetFrontsVersion : hasDesignChanges ? workshopVersion : hasCabinetParameters ? cabinetParametersVersion : hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion
     : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
@@ -202,6 +204,11 @@ function readPartEdits(edits) {
       if (!between(edit[field], 0, 359)) throw invalid();
       result[field] = edit[field];
     }
+    for (const [field, options] of Object.entries({ externalFinish: finishById, handle: upperHandleOptions })) {
+      if (edit[field] === undefined) continue;
+      if (!isOption(options, edit[field])) throw invalid();
+      result[field] = edit[field];
+    }
     if (edit.deleted !== undefined) {
       if (typeof edit.deleted !== 'boolean') throw invalid();
       result.deleted = edit.deleted;
@@ -302,7 +309,7 @@ export function parseProjectFile(text) {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
   if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion,
-    fullBaseVersion, customPanelVersion, cabinetParametersVersion, workshopVersion].includes(contents.version)) {
+    fullBaseVersion, customPanelVersion, cabinetParametersVersion, workshopVersion, cabinetFrontsVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;
