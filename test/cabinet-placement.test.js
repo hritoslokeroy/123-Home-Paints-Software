@@ -58,3 +58,16 @@ test('adjacent placement follows the target yaw and aligns the backs of side-by-
   assert.deepEqual(adjacentPlacement(item, target, 'back'), { x: -130, z: -300 });
   assert.equal(adjacentPlacement(item, item, 'right'), null);
 });
+
+test('vertical placement stacks cabinet bodies flush and rejects placements below floor level', () => {
+  const item = base({ x: 1250, z: 600, rotation: 90 });
+  const target = makeItem('wall', { x: -550, z: 400, elevation: 1500 });
+  const above = adjacentPlacement(item, target, 'above');
+  const below = adjacentPlacement(item, target, 'below');
+  assert.deepEqual(above, { x: -550, z: 400, elevation: 2200 });
+  assert.deepEqual(below, { x: -550, z: 400, elevation: 630 });
+  assert.equal(adjacentPlacement(item, { ...target, elevation: 0 }, 'below'), null);
+  const project = { ...emptyProject('Stacked cabinets'), items: [item, target] };
+  assert.deepEqual(dimensions(cabinetGaps({ ...item, ...above }, project)).below, [0, target.name]);
+  assert.deepEqual(dimensions(cabinetGaps({ ...item, ...below }, project)).above, [0, target.name]);
+});

@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Vector3 } from 'three';
-import { adjacentArrowPoints, adjacentSides, measuredGap } from './cabinet-placement.js';
+import { upperHandleOptions } from './cabinet-options.js';
+import { adjacentArrowPoints, adjacentSides, elevationSides, measuredGap, placementRelation } from './cabinet-placement.js';
+import { finishById } from './design.js';
+import { finishSwatchStyle } from './laminates.js';
 
 function GapValue({ gap, onChange }) {
   const [editing, setEditing] = useState(false);
@@ -51,9 +54,46 @@ export function ViewportCabinetTools({ overlay, gaps, target, onGapChange, onPla
     {gaps.map(gap => <div className="cabinet-gap-label" key={`${gap.side}:${gap.name}`} data-gap-label={gap.side} data-axis={gap.axis}>
       <GapValue gap={gap} onChange={onGapChange} />
     </div>)}
-    {arrows?.map(({ side, points }) => <button className="cabinet-place-arrow" key={side} type="button" data-placement-side={side}
-      data-points={points.flat().join(',')} title={`Place ${side} of ${target.name}`} aria-label={`Place ${side} of ${target.name}`}
-      onClick={() => onPlace(target.id, side)}><ArrowRight size={19} strokeWidth={2.4} /></button>)}
+    {arrows?.map(({ side, points }) => {
+      const label = `Place ${placementRelation(side, target.name)}`;
+      return <button className="cabinet-place-arrow" key={side} type="button" data-placement-side={side}
+        data-points={points.flat().join(',')} title={label} aria-label={label}
+        onClick={() => onPlace(target.id, side)}><ArrowRight size={19} strokeWidth={2.4} />{elevationSides.includes(side) && <span aria-hidden="true">Y</span>}</button>;
+    })}
+  </div>;
+}
+
+function BrushSwatch({ finish, label }) {
+  return <span className="brush-preview-swatch" role="img" aria-label={`${label} ${finish.name}`} style={finishSwatchStyle(finish)} />;
+}
+
+function HandlePreview({ handle }) {
+  return <svg className="brush-handle-preview" viewBox="0 0 76 29" role="img" aria-label={`${handle.name} preview`}>
+    {handle.style === 'g-profile' ? <g stroke="#343028" strokeOpacity="0.45" strokeWidth="0.85" strokeLinejoin="round">
+      <path fill={handle.color} d="M5 8h57l9 6v8H14l-9-6z" />
+      <path fill="#fff" fillOpacity="0.22" d="M5 8h57l9 6H14z" />
+      <path fill="#211f1c" fillOpacity="0.7" d="M15 15h55v3H15z" />
+      <path fill={handle.color} d="M14 18h57v4H14l-9-6v-3z" />
+    </g> : <g fill={handle.color} stroke="#563824" strokeWidth="0.85">
+      <path d="M14 12h6v11h-6zm42 0h6v11h-6z" />
+      <rect x="5" y="7" width="66" height="8" rx="3" />
+      <path d="M8 9h58" stroke="#ffffff" strokeOpacity="0.35" strokeLinecap="round" />
+    </g>}
+  </svg>;
+}
+
+export function ViewportBrushPreview({ cursor, mode, surface, sample }) {
+  const isFinish = mode === 'finish-brush';
+  const current = isFinish && (finishById[surface] ?? (surface && { name: surface, color: surface }));
+  const finish = isFinish && finishById[sample];
+  const handle = mode === 'handle-brush' && upperHandleOptions[sample];
+  return <div className="brush-cursor-preview" ref={cursor}>
+    {(current || finish || handle) && <div className="brush-preview-box">
+      {current && surface !== sample && <BrushSwatch finish={current} label="Hovered finish" />}
+      {current && finish && surface !== sample && <ArrowRight size={12} aria-hidden="true" />}
+      {finish && <BrushSwatch finish={finish} label="Sampled finish" />}
+      {handle && <HandlePreview handle={handle} />}
+    </div>}
   </div>;
 }
 
@@ -97,16 +137,28 @@ export function positionCabinetTools(overlay, camera, width, height, gaps, enabl
     label.style.top = `${y}px`;
   }
 
+  const arrowCenters = [];
   for (const arrow of overlay.querySelectorAll('[data-placement-side]')) {
+    const side = arrow.dataset.placementSide;
+    const vertical = elevationSides.includes(side);
     const points = arrow.dataset.points.split(',').map(Number);
     const edge = screen(points.slice(0, 3)), center = screen(points.slice(3));
     arrow.style.visibility = edge && center ? 'visible' : 'hidden';
     if (!edge || !center) continue;
-    const fallback = { left: Math.PI, right: 0, back: -Math.PI / 2, front: Math.PI / 2 };
+    const fallback = { left: Math.PI, right: 0, back: -Math.PI / 2, front: Math.PI / 2, above: -Math.PI / 2, below: Math.PI / 2 };
     const dx = edge.x - center.x, dy = edge.y - center.y;
-    const angle = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : fallback[arrow.dataset.placementSide];
-    arrow.style.left = `${clamp(edge.x + 18 * Math.cos(angle), 61, width - 18)}px`;
-    arrow.style.top = `${clamp(edge.y + 18 * Math.sin(angle), 56, height - 49)}px`;
+    const angle = !vertical && Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : fallback[side];
+    let x = clamp(edge.x + (vertical ? 0 : 18 * Math.cos(angle)), 61, width - 22);
+    let y = clamp(edge.y + (vertical ? 24 : 18) * Math.sin(angle), 56, height - 49);
+    if (vertical && (camera.isOrthographicCamera || arrowCenters.some(point => Math.abs(point.x - x) < 38 && Math.abs(point.y - y) < 33))) {
+      const right = Math.max(center.x, ...arrowCenters.map(point => point.x)) + 42;
+      const left = Math.min(center.x, ...arrowCenters.map(point => point.x)) - 42;
+      x = clamp(right <= width - 22 ? right : left, 61, width - 22);
+      y = clamp(center.y + (side === 'above' ? -21 : 21), 56, height - 49);
+    }
+    if (!vertical) arrowCenters.push({ x, y });
+    arrow.style.left = `${x}px`;
+    arrow.style.top = `${y}px`;
     arrow.style.setProperty('--arrow-angle', `${angle}rad`);
   }
 }

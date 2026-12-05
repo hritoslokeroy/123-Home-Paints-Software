@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, FolderOpen, Plus, Search } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Copy, FolderOpen, Plus, Search } from 'lucide-react';
 import { finishById } from './design.js';
 import { beamFootprint, fittedWindow, perimeterWalls, roomStructure, roomWindows } from './room-structure.js';
 import { floorMaterials } from './surface-options.js';
@@ -96,10 +96,11 @@ function ProjectPlan({ project }) {
   return <canvas ref={canvas} width={322} height={178} className="project-plan" aria-hidden="true" />;
 }
 
-export function Projects({ projects, open, create, importFile, exportFile }) {
+export function Projects({ projects, open, create, duplicate, importFile, exportFile }) {
   const [query, setQuery] = useState('');
   const filter = query.trim().toLocaleLowerCase();
-  const visible = projects.filter(project => [project.name, project.clientName].some(value => value?.toLocaleLowerCase().includes(filter))).reverse();
+  const matches = project => [project.name, project.clientName].some(value => value?.toLocaleLowerCase().includes(filter));
+  const visible = projects.filter(matches).reverse();
   return <main className="projects-screen">
     <div className="projects-content">
       <div className="projects-heading">
@@ -126,9 +127,15 @@ export function Projects({ projects, open, create, importFile, exportFile }) {
           </button>
           <div className="project-card-footer">
             <span>{(project.room.width * project.room.depth / 1e6).toFixed(1)} m²</span>
-            <button type="button" className="icon-button" title="Export project" aria-label={`Export ${project.name}`} onClick={() => exportFile(project)}>
-              <ArrowDownToLine size={16} />
-            </button>
+            <div className="project-card-actions">
+              <button type="button" className="button secondary project-duplicate" title="Duplicate project" aria-label={`Duplicate ${project.name}`} onClick={() => {
+                const copy = duplicate(project);
+                if (copy && !matches(copy)) setQuery('');
+              }}><Copy size={14} /> Duplicate</button>
+              <button type="button" className="icon-button" title="Export project" aria-label={`Export ${project.name}`} onClick={() => exportFile(project)}>
+                <ArrowDownToLine size={16} />
+              </button>
+            </div>
           </div>
         </article>)}
       </section> : <div className="output-empty">

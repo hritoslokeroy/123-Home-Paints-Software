@@ -9,8 +9,8 @@ import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { cabinetParts, canApplyFrontHandle, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
 import { upperHandleOptions } from './cabinet-options';
-import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap } from './cabinet-placement';
-import { applyCabinetParameters, catalogById, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
+import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap, placementRelation } from './cabinet-placement';
+import { applyCabinetParameters, catalogById, copyProject, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { CabinetGapFields } from './ViewportCabinetTools';
 import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields, ViewModes } from './EditorFields';
@@ -374,6 +374,22 @@ function App() {
     return true;
   }
 
+  function duplicateProject(project) {
+    const current = libraryRef.current;
+    const copy = copyProject(project, current.projects);
+    const next = { ...current, projects: [...current.projects, copy] };
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch {
+      notify(storageUnavailable);
+      return null;
+    }
+    libraryRef.current = next;
+    setLibrary(next);
+    setDirty(false);
+    notify(`Created ${copy.name}.`);
+    return copy;
+  }
+
   function updateProject(next, track = true) {
     const current = projectRef.current;
     if (track) setHistory(state => ({ past: [...state.past.slice(-39), current], future: [] }));
@@ -566,12 +582,12 @@ function App() {
     const target = items.find(entry => entry.id === targetId);
     const changes = adjacentPlacement(source, target, side);
     if (!changes) {
-      notify('That side is outside the cabinet placement range.');
+      notify(side === 'below' ? 'There isn’t enough space below this cabinet.' : 'That position is outside the cabinet placement range.');
       return;
     }
     updateItem(source.id, changes);
     chooseTool('select');
-    notify(`Cabinet placed ${side} of ${target.name}.`);
+    notify(`Cabinet placed ${placementRelation(side, target.name)}.`);
   }
 
   function applyFrontBrush(id, frontId) {
@@ -921,7 +937,7 @@ function App() {
         </div>
       </>}
     </header>
-    {projectsPage ? <Projects projects={library.projects} open={openProject} create={() => showProjectForm(true)} importFile={openProjectFile}
+    {projectsPage ? <Projects projects={library.projects} open={openProject} create={() => showProjectForm(true)} duplicate={duplicateProject} importFile={openProjectFile}
       exportFile={entry => saveOutput('project', `${fileSlug(entry.name)}-project`, serializeProject(entry))} /> : <>
     {kitchen && <nav className="workspace-nav" aria-label="Workspace">
       <button className="room-link" onClick={showRoomSetup}><Layers3 size={16} /> Room setup</button>
@@ -946,11 +962,11 @@ function App() {
             view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom}
             keyboardNavigation={!dialog && (roomSetup || section === 'Design')} gaps={cabinetAction ? noGaps : gaps}
-            onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} />
+            onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} brushSample={brushSample} />
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
             {section === 'Design' && cabinetAction && <div className="cabinet-tool-hint" role="status">{cabinetHint} <kbd>Esc</kbd></div>}
-            {roomSetup && tool === 'structure' && <div className="room-drag-hint">Drag an element to move it. Drag a selected wall’s ends to resize.</div>}
+            {roomSetup && tool === 'structure' && <div className="room-drag-hint">Select an element, then drag to move it. Drag a selected wall’s ends to resize.</div>}
             <IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} />
           </div>
           <div className="tool-dock" aria-label="Viewport tools">

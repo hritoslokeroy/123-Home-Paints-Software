@@ -7,12 +7,17 @@ import { modelEuler } from './viewport-math.js';
 const axes = ['x', 'y', 'z'];
 const basis = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
 const epsilon = 0.000001;
-export const adjacentSides = ['left', 'right', 'back', 'front'];
+export const elevationSides = ['above', 'below'];
+export const adjacentSides = ['left', 'right', 'back', 'front', ...elevationSides];
 const directions = { left: ['x', -1], right: ['x', 1], below: ['y', -1], above: ['y', 1], back: ['z', -1], front: ['z', 1] };
 export const gapSides = Object.keys(directions);
 export const measuredGap = value => Math.round(value * 10) / 10;
 const precise = value => Math.round(value * 1000) / 1000;
 const inRange = (value, [min, max]) => value >= min && value <= max;
+
+export function placementRelation(side, name) {
+  return `${side}${elevationSides.includes(side) ? '' : ' of'} ${name}`;
+}
 
 export function isCabinet(item) {
   return Boolean(item && hasCabinetParts(catalogById[item.type]));
@@ -165,13 +170,16 @@ export function adjacentPlacement(item, target, side) {
     center.addScaledVector(backToFront, radiusOn(source, backToFront) - radiusOn(neighbor, backToFront));
   }
   const x = precise(item.x + center.x - source.center.x), z = precise(item.z + center.z - source.center.z);
-  return inRange(x, structureLimits.position) && inRange(z, structureLimits.position) ? { x, z } : null;
+  if (!inRange(x, structureLimits.position) || !inRange(z, structureLimits.position)) return null;
+  if (!elevationSides.includes(side)) return { x, z };
+  const elevation = precise(item.elevation + center.y - source.center.y);
+  return inRange(elevation, [0, roomDimensionLimits.height[1]]) ? { x, z, elevation } : null;
 }
 
 export function adjacentArrowPoints(target, side) {
   const box = cabinetBox(target);
   const { outward } = sideAxes(target, side);
   const center = box.center.clone();
-  center.y += box.extents[1] + 20;
+  if (!elevationSides.includes(side)) center.y += box.extents[1] + 20;
   return [center.clone().addScaledVector(outward, radiusOn(box, outward)).toArray(), center.toArray()];
 }

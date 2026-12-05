@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxGeometry, Group, LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Ray, Raycaster, Vector3 } from 'three';
 import { defaultRoom } from '../src/design.js';
-import { addModelEdges } from '../src/viewport-edges.js';
+import { addMeshEdges, addModelEdges } from '../src/viewport-edges.js';
 import { axisProjection, dragCoordinate, modelEuler, normalizeRotation, perspectiveDirection, perspectiveFitDistance, rotateOnAxis, wallIsVisible } from '../src/viewport-math.js';
 
 test('a perspective fit keeps all room corners in the frame at narrow and wide aspect ratios', () => {
@@ -112,5 +112,25 @@ test('wireframe overlays follow their cabinet part and do not take pointer hits'
     geometry.dispose();
     material.dispose();
     lines.dispose();
+  }
+});
+
+test('room selection edges follow a stretched mesh without intercepting clicks', () => {
+  const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+  const edges = addMeshEdges(mesh, new LineBasicMaterial({ color: '#f47d29' }));
+  try {
+    mesh.position.set(1, 2, 3);
+    mesh.scale.set(3, 1, 0.1);
+    mesh.updateMatrixWorld(true);
+    assert.deepEqual(edges.getWorldPosition(new Vector3()).toArray(), [1, 2, 3]);
+    assert.deepEqual(edges.getWorldScale(new Vector3()).toArray(), [3, 1, 0.1]);
+    const ray = new Raycaster(new Vector3(1, 2, 8), new Vector3(0, 0, -1));
+    assert.equal(ray.intersectObject(edges).length, 0);
+    assert.ok(ray.intersectObject(mesh).length > 0);
+  } finally {
+    for (const object of [edges, mesh]) {
+      object.geometry.dispose();
+      object.material.dispose();
+    }
   }
 });

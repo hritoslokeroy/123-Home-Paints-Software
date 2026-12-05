@@ -202,7 +202,6 @@ export function bindRoomInteractions(viewport, props) {
     const update = partDrag(viewport, props.current.project, hit.target, hit.selection, hit.endpoint);
     if (!update) return false;
     cast(event);
-    props.current.onRoomSelect(hit.selection);
     let normal = up;
     if (hit.selection.kind === 'windows' && viewport.camera.isPerspectiveCamera) {
       const axis = hit.target.parent.userData.wall.axis;

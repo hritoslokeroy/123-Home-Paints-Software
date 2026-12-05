@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeItem, sampleProject } from '../src/design.js';
+import { copyProject, makeItem, sampleProject } from '../src/design.js';
 import { parseProjectFile, serializeProject } from '../src/project-file.js';
 import { roomStructure } from '../src/room-structure.js';
 
@@ -11,6 +11,27 @@ test('a project file preserves room, cabinet settings, placement, and finish', (
   const island = project.items.find(item => item.type === 'island');
   Object.assign(island, { width: 2100, rotation: 90, finish: 'ivory', thickness: 20 });
   assert.deepEqual(parseProjectFile(serializeProject(project)), project);
+});
+
+test('project copies have separate identities, unique names, and independent room and cabinet edits', () => {
+  const original = sampleProject();
+  original.name = 'A'.repeat(70);
+  original.clientName = 'Client';
+  original.items[0].partEdits = { 'door-1-1': { externalFinish: 'ivory' } };
+  const first = copyProject(original, [original]);
+  const second = copyProject(original, [original, first]);
+  assert.notEqual(first.id, original.id);
+  assert.notEqual(first.id, second.id);
+  assert.match(first.name, / \(copy\)$/);
+  assert.match(second.name, / \(copy 2\)$/);
+  assert.equal(first.name.length, 70);
+  assert.equal(second.name.length, 70);
+  assert.equal(second.clientName, original.clientName);
+  assert.deepEqual(parseProjectFile(serializeProject(second)), second);
+  first.room.width = 3600;
+  first.items[0].partEdits['door-1-1'].externalFinish = 'charcoal';
+  assert.equal(original.room.width, 5200);
+  assert.equal(second.items[0].partEdits['door-1-1'].externalFinish, 'ivory');
 });
 
 test('opening a project rejects invalid JSON and unsupported versions', () => {

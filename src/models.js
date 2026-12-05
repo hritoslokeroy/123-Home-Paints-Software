@@ -85,20 +85,26 @@ function wood(finish) {
     const [light, dark] = {
       walnut: ['#815538', '#422713'], plywood: ['#d9ba93', '#987452'],
     }[finish] ?? ['#ba8d61', '#755137'];
-    materials.set(finish, new T.MeshStandardMaterial({ map: grain(light, dark), roughness: 0.79 }));
+    const material = new T.MeshStandardMaterial({ map: grain(light, dark), roughness: 0.79 });
+    material.userData.previewColor = light;
+    materials.set(finish, material);
   }
   return materials.get(finish);
 }
 
 function finishMaterial(id) {
   const finish = finishById[id];
+  let material;
   if (finish.kind === 'laminate') {
     if (!materials.has(id)) materials.set(id, new T.MeshStandardMaterial({ color: finish.color, roughness: finish.roughness }));
-    return materials.get(id);
+    material = materials.get(id);
+  } else if (finish.kind === 'wood') {
+    material = wood(id);
+  } else {
+    material = standard(finish.color, 0.59);
+    material.userData.renderSurface = 'satin';
   }
-  if (finish.kind === 'wood') return wood(id);
-  const material = standard(finish.color, 0.59);
-  material.userData.renderSurface = 'satin';
+  material.userData.finishId = id;
   return material;
 }
 
@@ -188,6 +194,7 @@ function countertopMaterial(id) {
     map.colorSpace = T.SRGBColorSpace;
     const material = new T.MeshStandardMaterial({ map, roughness: granite ? 0.23 : 0.36 });
     material.userData.renderSurface = granite ? 'granite' : 'quartz';
+    material.userData.previewColor = color;
     materials.set(id, material);
   }
   return materials.get(id);
@@ -513,6 +520,7 @@ function floorMaterial(width, depth, room) {
   const material = new T.MeshStandardMaterial({
     map, roughness: floor.roughness ?? 0.89, color: room.floorColor ?? (floor.wood ? '#ffffff' : floor.color),
   });
+  material.userData.previewColor = room.floorColor ?? floor.color;
   if (!floor.wood) material.userData.renderSurface = floor.texture === 'textured' ? 'texturedTile' : 'glazedTile';
   return material;
 }

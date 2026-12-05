@@ -22,3 +22,14 @@ export const laminateCollections = catalogues.map(({ id, name, sheets }) => ({
 export function laminateAssetUrl(file) {
   return `${import.meta.env?.BASE_URL ?? '/'}assets/${file}`;
 }
+
+export function finishSwatchStyle(finish) {
+  const style = { backgroundColor: finish?.color };
+  if (finish?.preview) {
+    const { file, columns, rows, column, row } = finish.preview;
+    style.backgroundImage = `url("${laminateAssetUrl(file)}")`;
+    style.backgroundSize = `${columns * 100}% ${rows * 100}%`;
+    style.backgroundPosition = `${column * 100 / Math.max(1, columns - 1)}% ${row * 100 / Math.max(1, rows - 1)}%`;
+  }
+  return style;
+}

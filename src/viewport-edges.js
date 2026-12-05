@@ -10,6 +10,14 @@ function edgePositions(geometry) {
   return sourceEdges.get(geometry);
 }
 
+export function addMeshEdges(mesh, material) {
+  const geometry = new BufferGeometry().setAttribute('position', edgePositions(mesh.geometry));
+  const overlay = new LineSegments(geometry, material);
+  overlay.raycast = () => {};
+  mesh.add(overlay);
+  return overlay;
+}
+
 export function addModelEdges(model, material) {
   const overlays = [];
   const point = new Vector3();

@@ -6,12 +6,12 @@ import { isCabinet } from './cabinet-placement';
 import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
-import { addModelEdges } from './viewport-edges';
+import { addMeshEdges, addModelEdges } from './viewport-edges';
 import { bindCameraNavigation } from './viewport-camera-navigation';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
 import { bindRoomInteractions } from './viewport-room-interactions';
-import { positionCabinetTools, ViewportCabinetTools } from './ViewportCabinetTools';
+import { positionCabinetTools, ViewportBrushPreview, ViewportCabinetTools } from './ViewportCabinetTools';
 import { insideRoom, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
 
 const minZoom = 0.45;
@@ -89,19 +89,35 @@ export async function createThumbnails(entries) {
 
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront,
+  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront, brushSample,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
   const props = useRef(null);
   const cabinetOverlay = useRef(null);
+  const brushCursor = useRef(null);
   const [error, setError] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
   const [placementTarget, setPlacementTarget] = useState(null);
+  const [brushSurface, setBrushSurface] = useState(null);
   const target = tool === 'place-adjacent' && placementTarget !== selected ? project.items.find(item => item.id === placementTarget) : null;
+  const brush = tool === 'finish-brush' || tool === 'handle-brush';
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
     onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront,
-    onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); } };
+    onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); },
+    onBrushHover: (event, surface) => {
+      const preview = brushCursor.current;
+      if (!preview) return;
+      if (tool === 'finish-brush') setBrushSurface(surface ?? null);
+      preview.style.visibility = event ? 'visible' : 'hidden';
+      if (!event) return;
+      const rect = holder.current.getBoundingClientRect();
+      const x = event.clientX - rect.left, y = event.clientY - rect.top;
+      const alignRight = x + 106 >= rect.width, alignBottom = y + 54 >= rect.height;
+      const left = Math.max(4, x + (alignRight ? -12 : 16)), top = Math.max(4, y + (alignBottom ? -12 : 12));
+      preview.style.transform = `translate(${left}px, ${top}px) translate(${alignRight ? '-100%' : '0'}, ${alignBottom ? '-100%' : '0'})`;
+    },
+  };
   const softwareGraphics = window.visualizerDesktop?.softwareGraphics;
 
   useImperativeHandle(ref, () => ({
@@ -153,17 +169,16 @@ export const Viewport = forwardRef(function Viewport({
         gl_Position.z = edgeDepth.z * gl_Position.w / edgeDepth.w;
       `);
     };
-    const selection = new T.Group();
+    const selectionColor = '#f47d29';
+    const selectedEdges = new T.LineBasicMaterial({ color: selectionColor, depthWrite: false, toneMapped: false });
+    selectedEdges.onBeforeCompile = edgeMaterial.onBeforeCompile;
     const gizmos = createGizmos();
-    const ceilingOutline = new T.LineLoop(new T.BufferGeometry(), new T.LineBasicMaterial({
-      color: '#a67b5f', transparent: true, opacity: 0.6,
-    }));
+    const ceilingGuide = new T.LineBasicMaterial({ color: '#a67b5f', transparent: true, opacity: 0.6 });
+    const ceilingOutline = new T.LineLoop(new T.BufferGeometry(), ceilingGuide);
     ceilingOutline.name = 'ceiling-outline';
     ceilingOutline.visible = false;
-    const outlineBox = new T.BoxGeometry(1, 1, 1);
-    const roomOutline = new T.LineSegments(new T.EdgesGeometry(outlineBox), new T.LineBasicMaterial({ color: '#b35c36', toneMapped: false }));
-    outlineBox.dispose();
-    roomOutline.visible = false;
+    const roomCenter = new T.Vector3();
+    let highlightedRoom = null, roomEdges = [];
     const planBeam = new T.MeshBasicMaterial({ color: '#a77250', transparent: true, opacity: 0.26, depthWrite: false });
     const endpointGeometry = new T.SphereGeometry(1, 12, 8);
     const endpointMaterial = new T.MeshBasicMaterial({ color: '#b05936', depthTest: false, toneMapped: false });
@@ -174,11 +189,11 @@ export const Viewport = forwardRef(function Viewport({
       mesh.renderOrder = 15;
       return mesh;
     });
-    scene.add(shell, items, selection, gizmos.root, ceilingOutline, roomOutline, ...wallEnds);
+    scene.add(shell, items, gizmos.root, ceilingOutline, ...wallEnds);
     const g = {
-      renderer, camera: perspective, controls, items, selection, gizmos, ceilingOutline, wallEnds, roomParts: [], roomSlabs: [],
+      renderer, camera: perspective, controls, items, shell, gizmos, ceilingOutline, wallEnds, roomParts: [], roomSlabs: [],
       walls: [], partitions: [], pillars: [], planWindows: [], staging: [], pendants: [], beams: [],
-      selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, syncSelection, zoom, frame, frameSelection,
+      selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, zoom, frame, frameSelection,
       updateSettings, rebuildRoom, rebuildItems, updateWireframe, updateSelection, recenterAfterResize,
     };
 
@@ -195,7 +210,7 @@ export const Viewport = forwardRef(function Viewport({
       if (controls.enabled) controls.update();
       applyRoomVisibility(g.camera);
       g.camera.updateMatrixWorld();
-      layoutRoomOutline();
+      layoutRoomSelection();
       layoutGizmos();
       positionCabinetTools(cabinetOverlay.current, g.camera, host.clientWidth, host.clientHeight, props.current.gaps, controls.enabled);
       renderer.render(scene, g.camera);
@@ -207,8 +222,8 @@ export const Viewport = forwardRef(function Viewport({
       const ceilingVisible = !isPlan && insideRoom(room, camera.position);
       items.visible = !roomSetup;
       for (const group of g.staging) group.visible = !roomSetup;
-      selection.visible = !roomSetup;
       ceilingOutline.visible = Boolean(g.ceiling && !isPlan && !ceilingVisible && (roomSetup || roomSelection?.kind === 'ceiling'));
+      ceilingOutline.material = roomSelection?.kind === 'ceiling' ? selectedEdges : ceilingGuide;
       if (g.ceiling) g.ceiling.visible = ceilingVisible;
       for (const beam of g.beams) {
         beam.visible = !isPlan || roomSetup || roomSelection?.kind === 'beams';
@@ -232,26 +247,34 @@ export const Viewport = forwardRef(function Viewport({
         return (!onlyVisible || object.visible) && kind === roomSelection?.kind && id === roomSelection.id;
       });
     }
-    function layoutRoomOutline() {
+    function highlightRoom(target) {
+      if (target === highlightedRoom) return;
+      for (const edge of roomEdges) {
+        edge.removeFromParent();
+        edge.geometry.dispose();
+      }
+      roomEdges = [];
+      highlightedRoom = target;
+      target?.traverse(mesh => {
+        if (mesh.isMesh && mesh.name !== 'window-view' && (!target.userData.wall || mesh.parent === target)) {
+          const edge = addMeshEdges(mesh, selectedEdges);
+          edge.renderOrder = 1;
+          roomEdges.push(edge);
+        }
+      });
+    }
+    function layoutRoomSelection() {
       const { tool, roomSelection, project: { room } } = props.current;
       const target = roomTarget();
-      roomOutline.visible = Boolean(target);
+      highlightRoom(target);
       for (const endpoint of wallEnds) endpoint.visible = false;
       if (!target) return;
-      target.getWorldScale(roomOutline.scale);
-      target.getWorldQuaternion(roomOutline.quaternion);
       if (target.userData.wall) {
-        const { axis, boundary, side, center: across, extentStart, extentEnd, thickness } = target.userData.wall;
+        const { axis, boundary, side, center: across, thickness } = target.userData.wall;
         const center = boundary + thickness * side / 2;
-        roomOutline.position.set(axis === 'x' ? center : across, room.height / 2000, axis === 'z' ? center : across);
-        target.localToWorld(roomOutline.position);
-        roomOutline.scale.multiply(new T.Vector3(axis === 'x' ? thickness : extentEnd - extentStart, room.height / 1000,
-          axis === 'x' ? extentEnd - extentStart : thickness));
-      } else {
-        target.getWorldPosition(roomOutline.position);
-        if (target.userData.windowSize) roomOutline.scale.multiply(new T.Vector3(...target.userData.windowSize));
-      }
-      roomOutline.scale.addScalar(0.01);
+        roomCenter.set(axis === 'x' ? center : across, room.height / 2000, axis === 'z' ? center : across);
+        target.localToWorld(roomCenter);
+      } else target.getWorldPosition(roomCenter);
       if (!['perimeter', 'partitions'].includes(roomSelection.kind) || !['select', 'structure', 'move'].includes(tool)) return;
       const top = g.camera.isOrthographicCamera;
       for (const endpoint of wallEnds) {
@@ -281,7 +304,7 @@ export const Viewport = forwardRef(function Viewport({
       gizmos.root.visible = Boolean(roomTargetForRotation || (selectedModel && !roomSetup && (tool === 'move' || tool === 'rotate')));
       if (!gizmos.root.visible) return;
       if (roomTargetForRotation) {
-        if (roomOutline.visible) gizmos.root.position.copy(roomOutline.position);
+        if (roomTargetForRotation === highlightedRoom) gizmos.root.position.copy(roomCenter);
         else roomTargetForRotation.getWorldPosition(gizmos.root.position);
       } else if (partCenter) {
         selectedModel.localToWorld(gizmos.root.position.copy(partCenter));
@@ -428,6 +451,7 @@ export const Viewport = forwardRef(function Viewport({
     }
     function rebuildRoom() {
       cancelInteraction();
+      highlightRoom(null);
       disposeModel(shell);
       shell.clear();
       const { room, staged } = props.current.project;
@@ -489,55 +513,39 @@ export const Viewport = forwardRef(function Viewport({
       updateWireframe();
     }
     function updateWireframe() {
-      const { view, wireframe, roomSetup } = props.current;
+      const { view, wireframe, roomSetup, selected, partMode, selectedPart } = props.current;
       const showEdges = view === '3D' && wireframe && !roomSetup;
       for (const entry of itemModels.values()) {
-        if (showEdges && !entry.edges) entry.edges = addModelEdges(entry.model, edgeMaterial);
-        for (const edge of entry.edges ?? []) edge.visible = showEdges;
+        const selectedObject = !roomSetup && entry.item.id === selected
+          ? (partMode && selectedPart ? entry.model.getObjectByName(selectedPart) : entry.model) : null;
+        if ((showEdges || selectedObject) && !entry.edges) entry.edges = addModelEdges(entry.model, edgeMaterial);
+        for (const edge of entry.edges ?? []) {
+          let group = edge.parent;
+          while (selectedObject && group && group !== selectedObject) group = group.parent;
+          const highlighted = selectedObject && group === selectedObject;
+          edge.visible = showEdges || Boolean(highlighted);
+          edge.material = highlighted ? selectedEdges : edgeMaterial;
+          edge.renderOrder = highlighted ? 1 : 0;
+        }
       }
       invalidate();
-    }
-    function clearSelection() {
-      for (const line of selection.children) {
-        line.geometry.dispose();
-        line.material.dispose();
-      }
-      selection.clear();
-    }
-    function syncSelection(target) {
-      target.getWorldPosition(selection.position);
-      target.getWorldQuaternion(selection.quaternion);
     }
 
     function updateSelection() {
       const { selected, partMode, selectedPart } = props.current;
       interactions.cancelIfSelectionChanged(selected, selectedPart, partMode);
-      clearSelection();
       const { item, model } = itemModels.get(selected) ?? {};
       const part = partMode && selectedPart ? model?.getObjectByName(selectedPart) : null;
       g.selectedItem = item;
       g.selectedModel = partMode ? part : model;
       g.partCenter = null;
-      if (item && model) {
-        const island = item.type === 'island';
-        const size = new T.Vector3(item.width + (island ? 125 : 26), item.height + 12, item.depth + (island ? 160 : 35));
-        size.multiplyScalar(0.001);
-        const center = new T.Vector3(0, size.y / 2, island ? 0.024 : 0);
-        if (part) {
-          const bounds = localBounds(part);
-          bounds.getCenter(center);
-          bounds.getSize(size).addScalar(0.008);
-          g.partCenter = center;
-          g.partRadius = Math.max(size.x, size.y, size.z) / 2 + 0.025;
-        }
-        const box = new T.BoxGeometry(size.x, size.y, size.z);
-        const outline = new T.LineSegments(new T.EdgesGeometry(box), new T.LineBasicMaterial({ color: '#c77546', transparent: true, opacity: 0.85 }));
-        box.dispose();
-        outline.position.copy(center);
-        selection.add(outline);
-        syncSelection(part ?? model);
+      if (part) {
+        const bounds = localBounds(part);
+        g.partCenter = bounds.getCenter(new T.Vector3());
+        const size = bounds.getSize(new T.Vector3());
+        g.partRadius = Math.max(size.x, size.y, size.z) / 2 + 0.03;
       }
-      invalidate();
+      updateWireframe();
     }
 
     controls.addEventListener('change', () => {
@@ -556,14 +564,13 @@ export const Viewport = forwardRef(function Viewport({
       roomInteractions.dispose();
       cancelAnimationFrame(drawFrame);
       controls.dispose();
+      highlightRoom(null);
       for (const object of [shell, items]) disposeModel(object);
-      clearSelection();
       gizmos.dispose();
       edgeMaterial.dispose();
+      selectedEdges.dispose();
       ceilingOutline.geometry.dispose();
-      ceilingOutline.material.dispose();
-      roomOutline.geometry.dispose();
-      roomOutline.material.dispose();
+      ceilingGuide.dispose();
       planBeam.dispose();
       endpointGeometry.dispose();
       endpointMaterial.dispose();
@@ -580,6 +587,7 @@ export const Viewport = forwardRef(function Viewport({
   useEffect(() => graphics.current?.frame(), [view, project.id]);
   useEffect(() => graphics.current?.updateWireframe(), [view, wireframe, roomSetup]);
   useEffect(() => { setPlacementTarget(null); }, [tool, selected, project.id]);
+  useEffect(() => { setBrushSurface(null); }, [tool, project.id]);
   useEffect(() => graphics.current?.invalidate(), [gaps, target]);
   useEffect(() => {
     const g = graphics.current;
@@ -590,6 +598,7 @@ export const Viewport = forwardRef(function Viewport({
   return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={`${view} room design viewport`}>
     {!error && (gaps.length > 0 || target) && <ViewportCabinetTools overlay={cabinetOverlay} gaps={gaps} target={target}
       onGapChange={onGapChange} onPlace={onPlace} />}
+    {!error && brush && <ViewportBrushPreview key={tool} cursor={brushCursor} mode={tool} surface={brushSurface} sample={brushSample} />}
     {error && <div className="scene-error">
       <p>WebGL is unavailable. You can still render with the CPU, edit through the Inspector, and export cut lists.</p>
       {window.visualizerDesktop && !softwareGraphics && <button className="button secondary" onClick={() => {

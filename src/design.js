@@ -115,6 +115,17 @@ export function emptyProject(name, clientName = '') {
   return { id: crypto.randomUUID(), name, room: { ...defaultRoom }, items: [], staged: false, ...(clientName && { clientName }) };
 }
 
+export function copyProject(project, projects) {
+  const names = new Set(projects.map(entry => entry.name.toLocaleLowerCase()));
+  let number = 1, name;
+  do {
+    const suffix = number === 1 ? ' (copy)' : ` (copy ${number})`;
+    name = project.name.slice(0, 70 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + suffix;
+    number++;
+  } while (names.has(name.toLocaleLowerCase()));
+  return { ...structuredClone(project), id: crypto.randomUUID(), name };
+}
+
 function cutSpecifications(item, exteriorFace, externalFinish = item.cabinetOptions?.externalFinish) {
   const { internalFinish, interiorEdgebanding, exteriorEdgebanding, ply } = item.cabinetOptions ?? {};
   const edgebanding = exteriorFace ? exteriorEdgebanding : interiorEdgebanding;

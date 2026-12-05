@@ -21,10 +21,11 @@ function placePart(target, worldPosition) {
 }
 
 export function bindViewportInteractions(viewport, props, roomInteractions) {
-  const { renderer, controls, items, gizmos, invalidate } = viewport;
+  const { renderer, controls, items, shell, gizmos, invalidate } = viewport;
   const canvas = renderer.domElement;
   const raycaster = new T.Raycaster();
   const coords = new T.Vector2();
+  const surfaces = [items, shell];
   let press;
   let drag;
 
@@ -55,6 +56,21 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     return room && room.distance < model.distance ? null : { id: model.model?.userData.itemId, frontId: model.frontId };
   }
 
+  function brushPreview(event, tool) {
+    let appearance;
+    if (tool === 'finish-brush') {
+      const hit = raycaster.intersectObjects(surfaces, true).find(({ object }) => {
+        if (!object.isMesh) return false;
+        for (let part = object; part; part = part.parent) if (!part.visible) return false;
+        return true;
+      });
+      const material = hit && (Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex] : hit.object.material);
+      if (material) appearance = material.userData.finishId ?? material.userData.previewColor
+        ?? (material.color && `#${material.color.getHexString()}`);
+    }
+    props.current.onBrushHover(event, appearance);
+  }
+
   function planePoint(plane) {
     return raycaster.ray.intersectPlane(plane, new T.Vector3());
   }
@@ -67,9 +83,10 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
   function start(event) {
     if (event.button !== 0 || !event.isPrimary || press) return;
     canvas.focus({ preventScroll: true });
-    const { tool, selected, selectedPart, partMode, roomSelection, onSelect } = props.current;
+    const { tool, selected, selectedPart, partMode, roomSelection } = props.current;
     cast(event);
     if (cabinetActionTools.includes(tool)) {
+      if (tool !== 'place-adjacent') brushPreview(event, tool);
       press = { id: event.pointerId, x: event.clientX, y: event.clientY, mode: tool, cabinet: cabinetHit() };
       return;
     }
@@ -80,12 +97,13 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     const modelHit = handle ? null : modelAtPointer();
     const roomHit = handle || !props.current.onRoomSelect ? null : pickRoomElement(viewport, raycaster, roomSelection);
     const room = roomHit && (roomHit.endpoint || !modelHit || roomHit.distance < modelHit.distance) ? roomHit : null;
-    if (room && (room.endpoint || tool === 'structure' || tool === 'move') && roomInteractions.begin(event, room)) return;
+    const confirmedRoom = room && roomSelection?.kind === room.selection.kind && roomSelection.id === room.selection.id;
+    if (confirmedRoom && (room.endpoint || tool === 'structure' || tool === 'move') && roomInteractions.begin(event, room)) return;
     const target = handle ? viewport.selectedModel : room ? null : modelHit?.model;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY, target, room };
     if (!target || (tool !== 'move' && !(tool === 'rotate' && handle))) return;
     const { itemId, partId = null } = target.userData;
-    if (partMode && itemId === selected && !partId) return;
+    if (itemId !== selected || (partMode && (!partId || partId !== selectedPart))) return;
     const initial = target.position.clone();
     const initialWorld = target.getWorldPosition(new T.Vector3());
     const initialOrientation = target.quaternion.clone();
@@ -100,22 +118,25 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     event.stopImmediatePropagation();
     canvas.setPointerCapture(event.pointerId);
     controls.enabled = false;
-    if (itemId !== selected || partId !== selectedPart) onSelect(itemId, partId);
-  }
-
-  function redraw(target) {
-    if (viewport.selectedModel === target) viewport.syncSelection(target);
-    invalidate();
   }
 
   function move(event) {
-    if (!press && event.buttons === 0 && props.current.tool === 'place-adjacent') {
-      cast(event);
-      const cabinet = cabinetHit();
-      if (cabinet?.id) props.current.onHoverCabinet(cabinet.id);
+    const mode = props.current.tool;
+    if (!press && event.buttons === 0) {
+      if (mode === 'place-adjacent') {
+        cast(event);
+        const cabinet = cabinetHit();
+        if (cabinet?.id) props.current.onHoverCabinet(cabinet.id);
+      } else if (mode === 'finish-brush' || mode === 'handle-brush') {
+        if (mode === 'finish-brush') cast(event);
+        brushPreview(event, mode);
+      }
     }
     if (event.pointerId !== press?.id) return;
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) press.moved = true;
+    if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) {
+      press.moved = true;
+      if (press.mode === 'finish-brush' || press.mode === 'handle-brush') props.current.onBrushHover(null);
+    }
     if (!drag || !press.moved) return;
     event.stopImmediatePropagation();
     cast(event);
@@ -155,7 +176,7 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
       target.position.set(x / 1000, initial.y, z / 1000);
       drag.changes = { x, z };
     }
-    redraw(target);
+    invalidate();
   }
 
   function end(event) {
@@ -184,7 +205,7 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     if (drag) {
       drag.target.position.copy(drag.initial);
       drag.target.quaternion.copy(drag.initialOrientation);
-      redraw(drag.target);
+      invalidate();
     }
     press = drag = null;
     if (captured !== undefined) controls.enabled = true;
@@ -195,9 +216,13 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     if (event.pointerId === press?.id) cancel();
   }
 
+  function leave() {
+    props.current.onBrushHover(null);
+  }
+
   const listeners = {
     pointerdown: start, pointermove: move, pointerup: end,
-    pointercancel: cancelPointer, lostpointercapture: cancelPointer,
+    pointercancel: cancelPointer, lostpointercapture: cancelPointer, pointerleave: leave,
   };
   for (const [event, listener] of Object.entries(listeners)) canvas.addEventListener(event, listener, true);
   return {
