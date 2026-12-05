@@ -11,6 +11,7 @@ win:
   icon: desktop/icon.ico
 nsis:
   artifactName: 123-Home-Visualizer-Setup-${version}-${arch}.${ext}
+  include: desktop/windows/installer.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
   runAfterFinish: false
