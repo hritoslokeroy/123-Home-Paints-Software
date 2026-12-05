@@ -25,7 +25,7 @@ jobs:
           npm run package:win 2>&1 | Tee-Object -FilePath $buildLog
           $buildExit = $LASTEXITCODE
           if ($buildExit -ne 0) {
-            $details = (Select-String -Path $buildLog -Pattern '⨯|error:|failed|Cannot|ENOENT|EINVAL' | Select-Object -Last 5).Line -join ' | '
+            $details = (Select-String -Path $buildLog -Pattern '⨯|error:|failed|Cannot|ENOENT|EINVAL|Invalid command|Error in script' | Select-Object -Last 10).Line -join ' | '
             $details = $details -replace 'https?://[^\s"]+', '[URL]'
             Write-Output "::error::Installer build exited with code $buildExit. $($details.Replace('%', '%25'))"
             exit $buildExit

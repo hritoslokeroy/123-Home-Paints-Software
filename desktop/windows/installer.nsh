@@ -8,8 +8,8 @@
     !include "${__FILEDIR__}/installer-serial-digest.nsh"
   !endif
 
-  ${Using:StrFunc} StrRep
-  ${Using:StrFunc} StrCase
+  ${StrRep}
+  ${StrCase}
 
   Var VisualizerSerialField
 
