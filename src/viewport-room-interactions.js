@@ -1,9 +1,48 @@
 import * as T from 'three';
-import { beamFootprint, fittedWindow, partitionEndChange, perimeterMove, perimeterRun, roomPositionLimit, roomStructure, roomWindows,
-  wallEndChange } from './room-structure.js';
-import { normalizeRotation } from './viewport-math.js';
+import { beamFootprint, beamOffsetLimit, fittedWindow, partitionEndChange, perimeterMove, perimeterRun, roomPositionLimit,
+  roomStructure, roomWindows, structureLimits, wallEndChange } from './room-structure.js';
+import { normalizeRotation, snapMillimeters } from './viewport-math.js';
 
 const up = new T.Vector3(0, 1, 0);
+
+export function roomScaleTarget(room, selection, target) {
+  if (!selection || !target) return null;
+  const { kind, id } = selection;
+  if (kind !== 'partitions' && kind !== 'pillars' && kind !== 'beams') return null;
+  const element = roomStructure(room)[kind]?.find(entry => entry.id === id);
+  if (!element) return null;
+  const dimension = (field, limits, sign = 1) => ({ field, size: element[field], limits, sign, fixedEdge: field === 'drop' });
+  let dimensions;
+  if (kind === 'partitions') dimensions = {
+    x: dimension('length', structureLimits.wallLength), z: dimension('thickness', structureLimits.thickness),
+  };
+  else if (kind === 'pillars') dimensions = {
+    x: dimension('width', structureLimits.pillarSpan), z: dimension('depth', structureLimits.pillarSpan),
+  };
+  else dimensions = {
+    [element.axis === 'x' ? 'z' : 'x']: dimension('width', structureLimits.beamWidth),
+    y: dimension('drop', structureLimits.beamDrop, -1),
+  };
+
+  function preview(field, size, initial) {
+    const changes = { [field]: size };
+    if (kind === 'pillars') {
+      const limitX = roomPositionLimit(room, 'x', changes.width ?? element.width);
+      const limitZ = roomPositionLimit(room, 'z', changes.depth ?? element.depth);
+      changes.x = T.MathUtils.clamp(element.x, -limitX, limitX);
+      changes.z = T.MathUtils.clamp(element.z, -limitZ, limitZ);
+      target.position.set(changes.x / 1000, initial.y, changes.z / 1000);
+    } else if (kind === 'beams') {
+      const beam = { ...element, ...changes };
+      const limit = beamOffsetLimit(room, beam);
+      changes.offset = T.MathUtils.clamp(beam.offset, -limit, limit);
+      const span = beamFootprint(room, { ...beam, offset: changes.offset });
+      target.position.set(span.x / 1000, (room.height - beam.drop / 2) / 1000, span.z / 1000);
+    }
+    return changes;
+  }
+  return { target, dimensions, selection, preview };
+}
 
 function perimeterDrag(viewport, room, target) {
   const wall = target.userData.wall;
@@ -239,8 +278,8 @@ export function bindRoomInteractions(viewport, props) {
     if (!active.moved && Math.hypot(event.clientX - active.x, event.clientY - active.y) < 4) return;
     cast(event);
     if (!raycaster.ray.intersectPlane(active.plane, point)) return;
-    const step = props.current.snap && !event.shiftKey ? 50 : 1;
-    const distance = axis => Math.round((point[axis] - active.anchor[axis]) * 1000 / step) * step;
+    const snap = event.shiftKey ? 'off' : props.current.snap;
+    const distance = axis => snapMillimeters((point[axis] - active.anchor[axis]) * 1000, snap);
     active.change = active.update.preview({ x: distance('x'), y: distance('y'), z: distance('z') }, point);
     active.moved = true;
     updateScene();

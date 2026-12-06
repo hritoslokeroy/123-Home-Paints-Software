@@ -4,11 +4,12 @@ import { catalogById } from './design.js';
 import { FinishSelect, IconButton, NumberField, sizeFields } from './EditorFields.jsx';
 import { measured } from './DrawingWorkspace.jsx';
 import { LaminateSelect } from './LaminateSelect.jsx';
+import { modelDimensionLimits } from './model-dimensions.js';
 import {
   canFitCountertop, countertopMaterials, countertopOverhangLimit, countertopSettings, graniteMaterials, maxCountertopThickness, minCountertopThickness, sinkEnabled,
 } from './surface-options.js';
 
-function CabinetPartEditor({ item, components, selected, select, update, remove }) {
+function CabinetPartEditor({ item, components, selected, select, update, remove, onEditInterior }) {
   const offset = selected && partOffset(item, selected.id);
   const dimensions = selected?.size ? sizeFields : selected?.length ? [['width', 'Length']] : [];
   return <section className="inspect-section part-editor">
@@ -18,6 +19,9 @@ function CabinetPartEditor({ item, components, selected, select, update, remove 
       {components.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}
     </select>
     {selected ? <div className="part-placement" key={selected.id}>
+      {selected.parametric ? (onEditInterior
+        ? <button type="button" className="button secondary" onClick={onEditInterior}>Adjust panel gaps</button>
+        : <p>Set panel gaps in Cabinet Internal Editor in the kitchen.</p>) : <>
       {dimensions.length > 0 && <div className="dimension-grid" role="group" aria-label="Part dimensions">
         {dimensions.map(([field, label], index) => {
           const [min, max] = partDimensionLimits(item, selected, field);
@@ -31,6 +35,7 @@ function CabinetPartEditor({ item, components, selected, select, update, remove 
       <div className="dimension-grid">{[['rotationX', 'X'], ['rotation', 'Y'], ['rotationZ', 'Z']].map(([field, axis]) =>
         <NumberField key={field} label={`Part ${axis} rotation`} value={item.partEdits?.[selected.id]?.[field] ?? 0} unit="°"
           onChange={value => update(item.id, selected.id, { [field]: value })} />)}</div>
+      </>}
       <button className="button secondary" type="button" onClick={remove}><Trash2 size={15} /> Delete part</button>
     </div> : components.length > 0 && <p>Click a part in the viewport or choose it here.</p>}
   </section>;
@@ -135,17 +140,18 @@ export function ModelSettings({ item, thumbnails, focusSelection, updateItem, ca
       && <CountertopControls item={item} components={cabinet.components} editing={cabinet.editing} updateItem={updateItem}
         updatePart={cabinet.update} slab={cabinet.slab} onBuild={onBuild} onAddVerticalSlab={onAddVerticalSlab} />}
     {cabinet.editing ? <CabinetPartEditor item={item} components={cabinet.components} selected={cabinet.selected}
-      select={cabinet.select} update={cabinet.update} remove={remove} /> : <>
+      select={cabinet.select} update={cabinet.update} remove={remove} onEditInterior={cabinet.editInterior} /> : <>
       {template.built ? <section className="inspect-section">
         <h3>Granite dimensions</h3>
         <p className="structure-hint">{measured(item.width)} × {measured(item.depth)} mm · {item.height} mm thick</p>
         <button className="button secondary structure-remove" type="button" onClick={onBuild}><Layers3 size={14} /> Edit granite in Build</button>
       </section> : <section className="inspect-section">
         <h3>Dimensions <span>mm</span></h3>
-        <div className="dimension-grid">{sizeFields.map(([field, label]) => <NumberField key={field}
-          label={panel?.[2] === field ? 'Thickness' : label} value={item[field]}
-          min={panel ? 1 : field === 'height' ? (template.minHeight ?? (item.type === 'drawer' ? 450 : 220)) : field === 'depth' ? (template.minDepth ?? 180) : 180}
-          max={field === 'height' ? 3500 : 5000} onChange={value => updateItem(item.id, { [field]: value })} />)}</div>
+        <div className="dimension-grid">{sizeFields.map(([field, label]) => {
+          const [min, max] = modelDimensionLimits(template, field);
+          return <NumberField key={field} label={panel?.[2] === field ? 'Thickness' : label}
+            value={item[field]} min={min} max={max} onChange={value => updateItem(item.id, { [field]: value })} />;
+        })}</div>
         {cabinetModule && <div className="board-field"><NumberField label="Board thickness" value={item.thickness} min={9} max={30} onChange={value => updateItem(item.id, { thickness: value })} /></div>}
       </section>}
       {template.reversibleHinge && <section className="inspect-section">

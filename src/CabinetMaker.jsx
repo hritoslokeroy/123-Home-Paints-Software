@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Hand, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Save, Settings2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Hand, Maximize, Minus, MousePointer2, Move, Orbit, Plus, Redo2, RotateCw, Save, Scaling, Settings2, Undo2 } from 'lucide-react';
 import { cabinetParts, changeCabinetPart } from './cabinet-parts.js';
 import { applyCabinetParameters, catalogById, defaultRoom } from './design.js';
-import { FinishSelect, IconButton, Modal, ViewModes } from './EditorFields.jsx';
+import { FinishSelect, IconButton, Modal, SnapModeSelect, ViewModes } from './EditorFields.jsx';
 import { baseSections, createCabinetPreset, instantiateModel, modelCategories } from './model-library.js';
 import { ModelLibrary } from './ModelLibrary.jsx';
 import { ModelSettings } from './ModelSettings.jsx';
@@ -15,9 +15,9 @@ const workbench = {
   structure: { floor: false, ceiling: false, perimeter: { back: false, left: false, right: false, front: false } },
 };
 const tools = [['select', MousePointer2, 'Select cabinet part (V)'], ['move', Move, 'Move cabinet part (M)'],
-  ['rotate', RotateCw, 'Rotate cabinet or part'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
+  ['rotate', RotateCw, 'Rotate cabinet or part'], ['scale', Scaling, 'Scale cabinet or part'], ['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
 
-export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onWireframe, parameters, onBack, onSave }) {
+export function CabinetMaker({ initial, models, thumbnails, snap, onSnapChange, wireframe, onWireframe, parameters, onBack, onSave }) {
   const [history, setHistory] = useState(initial);
   const [partEdit, setPartEdit] = useState(null);
   const [view, setView] = useState('3D');
@@ -128,6 +128,10 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
         if (key === 'z') { event.preventDefault(); event.shiftKey ? redo() : undo(); }
         if (key === 'y') { event.preventDefault(); redo(); }
         if (key === 's') { event.preventDefault(); openSave(); }
+        if (key === 'i' && item && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          if (!event.repeat) updateItem(itemId, { open: !item.open });
+        }
         return;
       }
       if (event.altKey) return;
@@ -185,7 +189,7 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
             <IconButton icon={Maximize} label="Fit cabinet to viewport" className="fit-button" size={17} disabled={!item} onClick={fitCabinet} /></div>
           <div className="tool-dock" aria-label="Cabinet viewport tools">
             {tools.map(([key, Icon, label]) => <IconButton key={key} icon={Icon} label={label}
-              className={activeTool === key ? 'active' : ''} aria-pressed={activeTool === key} disabled={key === 'orbit' ? view === '2D' : key === 'rotate' ? !item : !editing && ['select', 'move'].includes(key)}
+              className={activeTool === key ? 'active' : ''} aria-pressed={activeTool === key} disabled={key === 'orbit' ? view === '2D' : ['rotate', 'scale'].includes(key) ? !item : !editing && ['select', 'move'].includes(key)}
               onClick={() => chooseTool(key)} />)}
           </div>
           {!item && <p className="maker-empty">Choose a cabinet template to start.</p>}
@@ -205,7 +209,9 @@ export function CabinetMaker({ initial, models, thumbnails, snap, wireframe, onW
         </aside>
       </div>
     </main>
-    <footer className="status-bar"><div><span className="status-mark"></span>{components.length} parts</div><div>Millimeters</div></footer>
+    <footer className="status-bar"><div><span className="status-mark"></span>{components.length} parts</div>
+      <div><SnapModeSelect value={snap} onChange={onSnapChange} /><span className="status-divider"></span>Millimeters</div>
+    </footer>
     {form && <Modal title="Save cabinet to library" onClose={() => setForm(null)}>
       <form className="modal-form" onSubmit={save}>
         <label>Cabinet name<input value={form.name} required maxLength={70} autoFocus onChange={event => setForm({ ...form, name: event.target.value })} /></label>

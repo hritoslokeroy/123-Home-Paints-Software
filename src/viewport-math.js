@@ -49,11 +49,21 @@ export function axisProjection(ray, origin, direction) {
 }
 
 export function dragCoordinate(meters, axis, room, snap) {
-  const step = snap ? 50 : 1;
-  const position = Math.round(meters * 1000 / step) * step;
+  const position = snapMillimeters(meters * 1000, snap);
   if (axis === 'y') return MathUtils.clamp(position, 0, room.height);
   const half = (axis === 'x' ? room.width : room.depth) / 2;
   return MathUtils.clamp(position, -half, half);
+}
+
+export function snapMillimeters(value, mode, step = 50) {
+  const nearest = Math.round(value / step) * step;
+  if (mode === 'hard' || mode === true) return nearest;
+  if (mode === 'soft' && Math.abs(value - nearest) <= step * 0.16) return nearest;
+  return Math.round(value);
+}
+
+export function scaledMillimeters(size, delta, min, max, snap, step = 50) {
+  return MathUtils.clamp(snapMillimeters(size + delta, snap, step), min, max);
 }
 
 export function normalizeRotation(degrees) {

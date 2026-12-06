@@ -2,19 +2,21 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeftRight, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Crosshair, Folder, GripHorizontal, Hand, Image, Layers3, Maximize, Minus,
-  MousePointer2, Move, Orbit, Paintbrush, PanelsTopLeft, Plus, Redo2, RotateCw, Ruler, Settings2, SlidersHorizontal, Trash2, Undo2,
+  CircleHelp, ClipboardList, Copy, Folder, GripHorizontal, Hand, Image, Layers3, Maximize, Minus,
+  MousePointer2, Move, Orbit, Paintbrush, PanelsTopLeft, Plus, Redo2, RotateCw, Ruler, Scaling, Settings2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { cabinetParts, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
+import { supportsCabinetInterior } from './cabinet-interior';
 import { upperHandleOptions } from './cabinet-options';
 import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap, placementRelation } from './cabinet-placement';
 import { applyCabinetParameters, catalogById, copyProject, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { CabinetGapFields } from './ViewportCabinetTools';
-import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields, ViewModes } from './EditorFields';
+import { ColorField, FinishSelect, IconButton, Modal, NumberField, sizeFields, SnapModeSelect, ViewModes } from './EditorFields';
 import { CabinetMaker } from './CabinetMaker';
+import { CabinetInteriorEditor } from './CabinetInteriorEditor';
 import { builtGraniteType, cabinetBelowSlab, fittedGranite } from './granite-build';
 import { GraniteWorkspace } from './GraniteWorkspace';
 import { copyCabinetForEditing, instantiateModel, isCabinetTemplate, libraryModels, loadModelLibrary, modelLibraryKey } from './model-library';
@@ -50,10 +52,11 @@ const outputTypes = {
 const workspaceTabs = [['Design', 'Kitchen & Furniture', Box], ['Renders', 'Renders', Image], ['Cut list', 'Cut list', ClipboardList]];
 const selectTool = ['select', MousePointer2, 'Select (V)'];
 const rotateTool = ['rotate', RotateCw, 'Rotate selection'];
+const scaleTool = ['scale', Scaling, 'Scale selection'];
 const navigationTools = [['pan', Hand, 'Pan (H)'], ['orbit', Orbit, 'Orbit (R)']];
-const roomTools = [selectTool, ['structure', Move, 'Move room elements (M)'], rotateTool, ...navigationTools];
+const roomTools = [selectTool, ['structure', Move, 'Move room elements (M)'], rotateTool, scaleTool, ...navigationTools];
 const cabinetToolKeys = { o: 'place-adjacent', k: 'finish-brush', j: 'handle-brush' };
-const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, ...navigationTools,
+const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, scaleTool, ...navigationTools,
   ['place-adjacent', ArrowLeftRight, 'Place beside cabinet (O)'], ['finish-brush', Paintbrush, 'Copy front finish (K)'], ['handle-brush', GripHorizontal, 'Copy handle (J)']];
 const noGaps = [];
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
@@ -171,7 +174,7 @@ function RoomSetup({ project, updateRoom, roomControls }) {
   </aside>;
 }
 
-function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet, onAddVerticalSlab, roomControls, onBuild, gaps, onGapChange }) {
+function Inspector({ project, item, select, updateItem, updateRoom, toggleStaging, rotateSelection, focusSelection, duplicate, remove, thumbnails, mode, setMode, cabinet, onAddVerticalSlab, roomControls, onBuild, gaps, onGapChange, onEditInterior }) {
   const room = project.room;
   return <aside className="inspector panel">
     <div className="panel-heading"><div className="panel-title"><Settings2 size={18} /><h2>Inspector</h2></div></div>
@@ -181,6 +184,9 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
     <div className="inspect-scroll">
       {mode === 'Object' && item && <ModelSettings item={item} thumbnails={thumbnails} focusSelection={focusSelection}
         updateItem={updateItem} cabinet={cabinet} remove={remove} onAddVerticalSlab={onAddVerticalSlab} onBuild={onBuild}>
+          {supportsCabinetInterior(catalogById[item.type]) && <div className="cabinet-actions">
+            <button type="button" className="button secondary" onClick={() => onEditInterior(item.id)}><PanelsTopLeft size={15} /> Edit cabinet interior</button>
+          </div>}
           <CabinetGapFields key={item.id} gaps={gaps} onChange={onGapChange} />
           <section className="inspect-section">
             <h3>Placement <button type="button" className="quick-rotate" aria-label="Rotate selected model 45°" aria-keyshortcuts="Space" title="Rotate 45° (Space)" onClick={rotateSelection}><RotateCw size={13} /> 45°</button></h3>
@@ -227,9 +233,14 @@ function App() {
   const [wireframe, setWireframe] = useState(true);
   const [tool, setTool] = useState('select');
   const [brushSample, setBrushSample] = useState(null);
-  const [snap, setSnap] = useState(true);
+  const [snap, setSnap] = useState('hard');
   const [zoom, setZoom] = useState(100);
   const [section, setSection] = useState('Projects');
+  const [interiorEditor, setInteriorEditor] = useState(null);
+  const [interiorPrompt, setInteriorPrompt] = useState(null);
+  const interiorHit = useRef(null);
+  const interiorPopup = useRef(null);
+  const interiorTimer = useRef(null);
   const [wallReturn, setWallReturn] = useState('Room');
   const [paintingOpen, setPaintingOpen] = useState(null);
   const [dirty, setDirty] = useState(false);
@@ -260,7 +271,7 @@ function App() {
   const noticeTimer = useRef(null);
   const projectsPage = section === 'Projects';
   const roomSetup = section === 'Room';
-  const drawingOpen = section === 'Wall' || section === 'Build';
+  const drawingOpen = section === 'Wall' || section === 'Build' || section === 'Interior';
   const kitchen = !projectsPage && !roomSetup;
   const items = project?.items;
   const item = items?.find(entry => entry.id === selected);
@@ -298,6 +309,17 @@ function App() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [kitchen, availableModels, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
+  useEffect(() => {
+    interiorHit.current = null;
+    setInteriorPrompt(null);
+    return keepInteriorPrompt;
+  }, [section, view, tool, project?.id, items]);
+  useEffect(() => {
+    if (section === 'Interior' && (!item || item.id !== interiorEditor?.id)) {
+      setInteriorEditor(null);
+      setSection('Design');
+    }
+  }, [section, item, interiorEditor]);
 
   useEffect(() => {
     if (cabinetAction && (section !== 'Design' || (tool === 'place-adjacent' && !isCabinet(item)))) {
@@ -543,6 +565,57 @@ function App() {
       setView('3D');
       if (!editingParts) startEditingParts();
     }
+  }
+
+  function toggleCabinetDoors() {
+    const current = projectRef.current;
+    if (roomSelection) return;
+    const targets = current.items.filter(entry => (!selected || entry.id === selected) && isCabinet(entry));
+    if (!targets.length) return;
+    const ids = new Set(targets.map(entry => entry.id));
+    const open = targets.some(entry => !entry.open);
+    viewport.current?.cancelInteraction();
+    updateProject({ ...current, items: current.items.map(entry => ids.has(entry.id) && Boolean(entry.open) !== open ? { ...entry, open } : entry) });
+  }
+
+  function keepInteriorPrompt() {
+    clearTimeout(interiorTimer.current);
+    interiorTimer.current = null;
+  }
+
+  function expireInteriorPrompt() {
+    if (!interiorHit.current || interiorTimer.current !== null || interiorPopup.current?.matches(':hover, :focus-visible')) return;
+    interiorTimer.current = setTimeout(() => {
+      interiorTimer.current = null;
+      interiorHit.current = null;
+      setInteriorPrompt(null);
+    }, 350);
+  }
+
+  function hoverCabinetInterior(id, point, event) {
+    const cabinet = projectRef.current.items.find(entry => entry.id === id);
+    if (!event || !supportsCabinetInterior(catalogById[cabinet?.type])) {
+      expireInteriorPrompt();
+      return;
+    }
+    keepInteriorPrompt();
+    const previous = interiorHit.current;
+    interiorHit.current = { id, point };
+    if (previous?.id === id) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(8, Math.min(bounds.width - 202, event.clientX - bounds.left + 12));
+    const top = Math.max(8, Math.min(bounds.height - 45, event.clientY - bounds.top + 12));
+    setInteriorPrompt({ id, left, top });
+  }
+
+  function openCabinetInterior(id, point) {
+    const cabinet = projectRef.current.items.find(entry => entry.id === id);
+    if (!supportsCabinetInterior(catalogById[cabinet?.type])) return;
+    viewport.current?.cancelInteraction();
+    select(id);
+    setTool('select');
+    setInteriorEditor({ id, point, partId: !point && selected === id ? selectedComponent?.id : undefined });
+    setSection('Interior');
   }
 
   function chooseTool(nextTool) {
@@ -877,6 +950,11 @@ function App() {
       if (command && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if (command && key === 'y') { event.preventDefault(); redo(); return; }
       if ((!roomSetup && section !== 'Design') || event.altKey) return;
+      if (command && key === 'i' && !event.shiftKey && section === 'Design') {
+        event.preventDefault();
+        if (!event.repeat) toggleCabinetDoors();
+        return;
+      }
       if (command && key === 'c' && !event.shiftKey && !roomSetup && item && !editingParts && window.getSelection()?.isCollapsed !== false) {
         event.preventDefault();
         if (!event.repeat) duplicate();
@@ -923,8 +1001,13 @@ function App() {
   }
 
   if (maker) return <CabinetMaker initial={maker} models={availableModels.filter(isCabinetTemplate)} thumbnails={thumbnails} snap={snap}
-    wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
+    onSnapChange={setSnap} wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
     onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
+
+  if (section === 'Interior' && item && item.id === interiorEditor?.id) return <CabinetInteriorEditor key={item.id} item={cabinetBelowSlab(item, slab)}
+    initialPoint={interiorEditor.point} initialPartId={interiorEditor.partId}
+    onBack={() => { setInteriorEditor(null); setSection('Design'); }} onUpdate={changes => updateItem(item.id, changes)}
+    onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} />;
 
   const paintingButton = <button type="button" className="button secondary paint-entry" aria-label="Painting" onClick={() => setPaintingOpen(true)}>
     <Paintbrush size={16} /><span>Painting</span>
@@ -992,11 +1075,17 @@ function App() {
             view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom}
             keyboardNavigation={!dialog && (roomSetup || section === 'Design')} gaps={cabinetAction ? noGaps : gaps}
-            onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} brushSample={brushSample} />
+            onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} brushSample={brushSample}
+            onInteriorHover={section === 'Design' && view === '3D' && !cabinetAction ? hoverCabinetInterior : undefined} />
+          {section === 'Design' && interiorPrompt && <button ref={interiorPopup} type="button" className="button cabinet-interior-popup"
+            style={{ left: interiorPrompt.left, top: interiorPrompt.top }} onPointerEnter={keepInteriorPrompt}
+            onPointerLeave={expireInteriorPrompt} onFocus={keepInteriorPrompt} onBlur={expireInteriorPrompt}
+            onClick={() => openCabinetInterior(interiorPrompt.id, interiorHit.current?.point)}><PanelsTopLeft size={16} /> Cabinet Internal Editor</button>}
           <div className="viewport-top">
             <div className="view-tag"><span></span>{view === '3D' ? 'Perspective' : 'Floor plan'}</div>
             {section === 'Design' && cabinetAction && <div className="cabinet-tool-hint" role="status">{cabinetHint} <kbd>Esc</kbd></div>}
             {roomSetup && tool === 'structure' && <div className="room-drag-hint">Select an element, then drag to move it. Drag a selected wall’s ends to resize.</div>}
+            {tool === 'scale' && <div className="room-drag-hint">{roomSetup ? 'Select a partition, beam, or pillar to resize.' : 'Select a model or cabinet part, then drag a square handle.'}</div>}
             <IconButton icon={Maximize} label="Fit room to viewport" className="fit-button" size={17} onClick={() => viewport.current?.reset()} />
           </div>
           <div className="tool-dock" aria-label="Viewport tools">
@@ -1011,8 +1100,9 @@ function App() {
             <div className="zoom-controls"><IconButton icon={Minus} label="Zoom out" size={16} onClick={() => viewport.current?.zoom(1 / 1.15)} /><span>{zoom}%</span><IconButton icon={Plus} label="Zoom in" size={16} onClick={() => viewport.current?.zoom(1.15)} /></div>
           </div>
         </section>
-        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} roomControls={roomControls} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} roomControls={roomControls} onBuild={openBuild} gaps={gaps} onGapChange={editCabinetGap} onAddVerticalSlab={modelLibrary.removed.includes('vertical-granite-slab') ? undefined : addVerticalSlab} cabinet={{
+        {roomSetup ? <RoomSetup project={project} updateRoom={updateRoom} roomControls={roomControls} /> : <Inspector project={project} item={item} select={select} updateItem={updateItem} updateRoom={updateRoom} toggleStaging={staged => updateProject({ ...project, staged })} rotateSelection={rotateSelection} focusSelection={focusSelection} duplicate={duplicate} remove={remove} thumbnails={thumbnails} mode={inspectorMode} setMode={setInspectorMode} roomControls={roomControls} onBuild={openBuild} gaps={gaps} onGapChange={editCabinetGap} onEditInterior={openCabinetInterior} onAddVerticalSlab={modelLibrary.removed.includes('vertical-granite-slab') ? undefined : addVerticalSlab} cabinet={{
           editing: editingParts, components, slab, selected: selectedComponent, select: selectPart, update: updateCabinetPart, toggleOpen: toggleCabinet,
+          editInterior: () => item && openCabinetInterior(item.id),
           toggleEditing: () => editingParts ? setPartEdit(null) : startEditingParts(),
         }} />}
       </div>
@@ -1050,7 +1140,7 @@ function App() {
     </main>
     <footer className="status-bar">
       <div><span className="status-mark"></span>{kitchen && <>{project.items.length} objects <span className="status-divider"></span></>}{project.room.width} × {project.room.depth} mm</div>
-      <div><button className={snap ? 'snap-on' : ''} aria-pressed={snap} onClick={() => setSnap(value => !value)}><Crosshair size={14} /> Snap {snap ? 'on' : 'off'}</button><span className="status-divider"></span><Ruler size={14} /> Millimeters</div>
+      <div><SnapModeSelect value={snap} onChange={setSnap} /><span className="status-divider"></span><Ruler size={14} /> Millimeters</div>
     </footer>
     </>}
     {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
@@ -1103,7 +1193,7 @@ function App() {
         ['Camera forward / backward', 'W / S'], ['Camera left / right', 'A / D'], ['Raise / lower camera', 'Q / E'],
         ['Select → Move → Rotate', 'T'], ['Select', 'V'], ['Move selection', 'M'], ['Quick rotate', 'Space'], ['Pan tool', 'H'], ['Orbit tool', 'R'], ['Focus selection', 'F'],
         ['Place beside cabinet', 'O'], ['Copy front finish', 'K'], ['Copy handle', 'J'], ['Exit placement or brush', 'Esc'],
-        ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S'],
+        ['Open or close cabinets', 'Ctrl / ⌘ + I'], ['Duplicate selected model', 'Ctrl / ⌘ + C'], ['Delete selection', 'Delete'], ['Undo', 'Ctrl / ⌘ + Z'], ['Save project', 'Ctrl / ⌘ + S'],
       ].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div>
       <p className="modal-hint">Hold the camera keys to move in 3D. Left-drag to orbit, right-drag to pan, and scroll to zoom. In Move or Rotate mode, drag the selected element or a handle to edit it.</p>
     </Modal>}

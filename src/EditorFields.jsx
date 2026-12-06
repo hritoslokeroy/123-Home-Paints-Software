@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
-import { Box, BoxSelect, Layers3, X } from 'lucide-react';
+import { Box, BoxSelect, Crosshair, Layers3, X } from 'lucide-react';
 import { normalizeRotation } from './viewport-math.js';
 
 export const sizeFields = [['width', 'Width'], ['height', 'Height'], ['depth', 'Depth']];
@@ -15,6 +15,17 @@ export function ViewModes({ view, onView, wireframe, onWireframe }) {
     {view === '3D' && onWireframe && <button type="button" className={`wireframe-toggle${wireframe ? ' active' : ''}`}
       aria-pressed={wireframe} title="Show model edges over shaded surfaces" onClick={onWireframe}><BoxSelect size={15} />Wireframe</button>}
   </div>;
+}
+
+export function SnapModeSelect({ value, onChange }) {
+  return <label className="snap-control" title="Hard Snap always uses the grid. Soft Snap snaps near grid marks. Hold Shift to move or scale freely.">
+    <Crosshair size={14} aria-hidden="true" />
+    <select aria-label="Snap mode" value={value} onChange={event => onChange(event.target.value)}>
+      <option value="hard">Hard Snap</option>
+      <option value="soft">Soft Snap</option>
+      <option value="off">Snap Off</option>
+    </select>
+  </label>;
 }
 
 export function Modal({ title, onClose, children, wide = false }) {

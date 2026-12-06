@@ -9,6 +9,7 @@ import {
 import { granitePreview } from './models.js';
 import { perimeterRun, perimeterWalls, roomStructure } from './room-structure.js';
 import { graniteMaterials } from './surface-options.js';
+import { snapMillimeters } from './viewport-math.js';
 
 const clamp = (value, [min, max]) => Math.max(min, Math.min(max, value));
 const draftRuns = runs => runs.map(run => ({ ...run, id: crypto.randomUUID() }));
@@ -63,16 +64,17 @@ function GranitePlan({ plan, room, walls, models, runs, levels, selected, materi
     if (drag?.pointer !== event.pointerId) return;
     const { run, corner, from } = drag;
     const to = point(event);
-    const step = snap ? 10 : 1;
-    const dx = Math.round((to.x - from.x) / step) * step, dz = Math.round((to.y - from.y) / step) * step;
+    const mode = event.shiftKey ? 'off' : snap;
+    const dx = to.x - from.x, dz = to.y - from.y;
     if (corner === undefined) {
-      onChange(run.id, { x: clamp(run.x + dx, slabLimits.position), z: clamp(run.z + dz, slabLimits.position) });
+      onChange(run.id, { x: clamp(run.x + snapMillimeters(dx, mode, 10), slabLimits.position),
+        z: clamp(run.z + snapMillimeters(dz, mode, 10), slabLimits.position) });
       return;
     }
     const [u, v] = slabPoint(dx, dz, -run.angle);
     const signX = corner === 1 || corner === 2 ? 1 : -1, signZ = corner >= 2 ? 1 : -1;
-    const width = clamp(run.width + Math.round(u) * signX, slabLimits.size);
-    const depth = clamp(run.depth + Math.round(v) * signZ, slabLimits.size);
+    const width = clamp(snapMillimeters(run.width + u * signX, mode, 10), slabLimits.size);
+    const depth = clamp(snapMillimeters(run.depth + v * signZ, mode, 10), slabLimits.size);
     const [x, z] = slabPoint((width - run.width) * signX / 2, (depth - run.depth) * signZ / 2, run.angle, run.x, run.z);
     onChange(run.id, { x: clamp(x, slabLimits.position), z: clamp(z, slabLimits.position), width, depth });
   }

@@ -39,7 +39,9 @@ export function createGizmos() {
   const root = new T.Group();
   const move = new T.Group();
   const rotate = new T.Group();
-  root.add(move, rotate);
+  const scale = new T.Group();
+  scale.name = 'scale-gizmo';
+  root.add(move, rotate, scale);
   const hitMaterial = new T.MeshBasicMaterial({ visible: false });
   const arrows = axes.map(axis => {
     const group = new T.Group();
@@ -74,25 +76,43 @@ export function createGizmos() {
     rotate.add(group);
     return { group, hit, ...axis };
   });
+  const scaleShaft = new T.CylinderGeometry(1, 1, 1, 8);
+  const scaleGrip = new T.BoxGeometry(1, 1, 1);
+  const grips = axes.map(axis => {
+    const group = new T.Group();
+    group.quaternion.setFromUnitVectors(up, axis.direction);
+    const material = new T.MeshBasicMaterial({ color: axis.color, depthTest: false, depthWrite: false, toneMapped: false });
+    const shaft = overlay(new T.Mesh(scaleShaft, material));
+    const grip = overlay(new T.Mesh(scaleGrip, material));
+    grip.name = 'scale-grip-' + axis.axis;
+    const hit = new T.Mesh(scaleGrip, hitMaterial);
+    hit.userData.handle = axis;
+    group.add(shaft, grip, hit);
+    scale.add(group);
+    return { ...axis, group, shaft, grip, hit };
+  });
 
   function selectHandle(raycaster) {
     if (!root.visible) return null;
     const targets = move.visible ? arrows.filter(arrow => arrow.group.visible).map(arrow => arrow.hit)
-      : rotate.visible ? rings.filter(ring => ring.group.visible).map(ring => ring.hit) : [];
+      : rotate.visible ? rings.filter(ring => ring.group.visible).map(ring => ring.hit)
+        : scale.visible ? grips.filter(grip => grip.group.visible).map(grip => grip.hit) : [];
     return raycaster.intersectObjects(targets)[0]?.object.userData.handle ?? null;
   }
 
   function dispose() {
     const materials = new Set();
+    const geometries = new Set();
     root.traverse(object => {
-      object.geometry?.dispose();
+      if (object.geometry) geometries.add(object.geometry);
       if (object.material) materials.add(object.material);
     });
+    for (const geometry of geometries) geometry.dispose();
     for (const material of materials) {
       material.map?.dispose();
       material.dispose();
     }
   }
 
-  return { root, move, rotate, arrows, rings, selectHandle, dispose };
+  return { root, move, rotate, scale, arrows, rings, grips, selectHandle, dispose };
 }

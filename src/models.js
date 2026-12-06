@@ -263,6 +263,25 @@ function addUnderCabinetStrip(bottom, part) {
   bottom.add(strip);
 }
 
+const cabinetInsideFaces = {
+  'side-left': 'right', 'side-right': 'left', back: 'front', top: 'bottom', bottom: 'top',
+  'top-rail-front': ['bottom', 'back'], 'top-rail-back': ['bottom', 'front'],
+};
+
+function cabinetInsideFace(part) {
+  if (part.interiorFace) return part.interiorFace;
+  if (part.id.startsWith('shelf-')) return ['top', 'bottom'];
+  if (part.id.startsWith('divider-')) return ['left', 'right'];
+  if (part.id.startsWith('drawer-')) {
+    if (part.id.endsWith('-bottom')) return 'top';
+    if (part.id.endsWith('-left')) return 'right';
+    if (part.id.endsWith('-right')) return 'left';
+    if (part.id.endsWith('-back')) return 'front';
+    if (part.id.endsWith('-front')) return 'back';
+  }
+  return cabinetInsideFaces[part.id];
+}
+
 function buildCabinet(root, item, template, body, covered) {
   const groups = new Map();
   const casework = template.caseFinish ? standard(finishById[template.caseFinish].color, 0.59) : body;
@@ -285,6 +304,8 @@ function buildCabinet(root, item, template, body, covered) {
     const split = part.exteriorFace && part.exteriorFace !== 'all' && inner !== outer;
     const material = part.exteriorFace === 'all' ? outer : split ? [inner, outer] : inner;
     const mesh = box(group, ...part.size.map(m), m(part.center ?? 0), 0, m(part.centerZ ?? 0), material);
+    const interiorFace = cabinetInsideFace(part);
+    if (interiorFace) mesh.userData.interiorFace = interiorFace;
     if (split) mesh.geometry = finishedBox(part.exteriorFace);
   }
 
@@ -292,10 +313,10 @@ function buildCabinet(root, item, template, body, covered) {
     const group = new T.Group();
     group.name = part.id;
     const origin = new T.Vector3(...part.position.map(m));
-    const offset = partOffset(item, part.id);
+    const offset = part.parametric ? { x: 0, y: 0, z: 0 } : partOffset(item, part.id);
     const baseYaw = part.yaw ?? 0;
-    const edit = item.partEdits?.[part.id];
-    group.userData = { itemId: item.id, partId: part.id, partOrigin: origin, baseYaw,
+    const edit = part.parametric ? undefined : item.partEdits?.[part.id];
+    group.userData = { itemId: item.id, partId: part.id, partOrigin: origin, baseYaw, scalePart: part,
       frontId: part.style === 'slab' ? part.id : part.frontId };
     group.position.set(origin.x + m(offset.x), origin.y + m(offset.y), origin.z + m(offset.z));
     group.rotation.copy(modelEuler({ ...edit, rotation: baseYaw + (edit?.rotation ?? 0) }));

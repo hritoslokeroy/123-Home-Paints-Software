@@ -1,7 +1,8 @@
 import {
-  countertopMaterials, countertopOverhangLimit, countertopSettings, maxCountertopThickness, minCountertopThickness, sinkEnabled,
+  countertopMaterials, countertopOverhangLimit, maxCountertopThickness, minCountertopThickness, sinkEnabled,
 } from './surface-options.js';
 import { lowerHandleOptions, upperHandleOptions } from './cabinet-options.js';
+import { cabinetConstruction, cabinetInteriorLayout, removeCabinetInteriorSubtree, supportsCabinetInterior } from './cabinet-interior.js';
 
 export const partOffsetLimit = 12000;
 export const partSizeLimit = 5000 + 2 * countertopOverhangLimit;
@@ -9,9 +10,7 @@ export const partDimensions = ['width', 'height', 'depth'];
 export const drawerRatioLimit = 6;
 const [WIDTH, HEIGHT, DEPTH] = [0, 1, 2];
 
-export function hasCabinetParts(template) {
-  return Boolean(template && !template.appliance && !template.furniture && !template.panelCutAxes);
-}
+export const hasCabinetParts = supportsCabinetInterior;
 
 export function partOffset(item, id) {
   const { x = 0, y = 0, z = 0 } = item.partEdits?.[id] ?? {};
@@ -19,6 +18,12 @@ export function partOffset(item, id) {
 }
 
 export function changeCabinetPart(item, id, changes) {
+  const interiorPart = /^interior-(c[0-9]{2}[ab]*)-(panel|door|drawer|drawer-face)$/.exec(id);
+  if (interiorPart && item.cabinetInterior?.[interiorPart[1]]) {
+    const [, compartment, kind] = interiorPart;
+    if (changes.deleted === true) return removeCabinetInteriorSubtree(item, compartment);
+    if (kind === 'panel') return null;
+  }
   const previous = item.partEdits?.[id];
   const values = { ...previous, ...partOffset(item, id), deleted: Boolean(previous?.deleted) };
   if (values.deleted || Object.entries(changes).every(([field, value]) => values[field] === value)) return null;
@@ -53,31 +58,19 @@ export function cabinetParts(item, template) {
   if (!hasCabinetParts(template)) return [];
   const { width: w, height: h, depth: d, thickness: t, type, open } = item;
   const island = type === 'island';
-  const toe = template.countertop || template.skirtingFinish || type === 'console' ? 90 : 0;
-  const countertop = template.countertop || item.countertop ? countertopSettings(item) : null;
-  const topThickness = countertop?.thickness ?? 0;
-  const bodyHeight = h - toe - topThickness;
-  const innerWidth = w - 2 * t;
-  const bodyDepth = d - t;
-  const bodyZ = 6 - t / 2;
-  const frontEdge = bodyZ + bodyDepth / 2;
+  const construction = cabinetConstruction(item, template);
+  const { toe, countertop, topThickness, bodyHeight, innerWidth, bodyDepth, bodyZ, frontEdge, bayHinges, dividers, shelves, stile, rail } = construction;
   const faceZ = frontEdge + 1 + t / 2;
   const sink = countertop && sinkEnabled(item);
   const sinkW = Math.min(w * 0.65, 550, innerWidth - 6);
   const sinkD = d * 0.60;
-  const bayHinges = template.doorBays?.flatMap(count => count === 2 ? [-1, 1] : [-1]);
-  const dividers = [];
-  if (template.doorBays) {
-    let doors = 0;
-    for (const bay of template.doorBays.slice(0, -1)) {
-      doors += bay;
-      dividers.push(w * (doors / bayHinges.length - 0.5));
-    }
-  }
+  const custom = item.cabinetInterior && cabinetInteriorLayout(item, template, construction);
+  const customPanels = custom?.panels.filter(panel => !panel.fixed) ?? [];
+  const customFronts = custom?.compartments.filter(compartment => compartment.canAddFront[compartment.frontType]) ?? [];
   const parts = new Map();
 
   function add(id, name, position, options = {}) {
-    if (item.partEdits?.[id]?.deleted || (options.parent && !parts.has(options.parent))) return;
+    if ((!options.parametric && item.partEdits?.[id]?.deleted) || (options.parent && !parts.has(options.parent))) return;
     const part = { id, name, position, ...options };
     parts.set(id, part);
     return part;
@@ -85,7 +78,7 @@ export function cabinetParts(item, template) {
 
   function board(id, name, position, size, cut, options = {}) {
     if (!size.every(dimension => dimension > 0)) return;
-    const edit = item.partEdits?.[id];
+    const edit = options.parametric ? undefined : item.partEdits?.[id];
     if (edit) size = size.map((dimension, index) => {
       const field = partDimensions[index];
       if (edit[field] === undefined) return dimension;
@@ -126,8 +119,6 @@ export function cabinetParts(item, template) {
 
   const bodyY = toe + bodyHeight / 2;
   if (template.frameDoors) {
-    const stile = Math.min(52, Math.floor(w / 5));
-    const rail = Math.min(55, Math.floor(bodyHeight / 5));
     const clearWidth = w - 2 * stile;
     for (const [side, sign] of [['left', -1], ['right', 1]]) {
       board('frame-stile-' + side, 'Frame stile (' + side + ')', [sign * (w - stile) / 2, bodyY, bodyZ],
@@ -190,39 +181,41 @@ export function cabinetParts(item, template) {
       [w, toe, t], ['Toe kick', [WIDTH, HEIGHT, DEPTH]], { material: 'dark', exteriorFace: 'all' });
   }
 
-  const shelves = template.frameDoors || template.pullout || template.drawerRatios || dividers.length ? 0 : ({ drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1);
-  for (let i = 1; i <= shelves; i++) {
-    const y = toe + t + i * (bodyHeight - 2 * t) / (shelves + 1);
+  shelves.forEach((y, index) => {
+    const i = index + 1;
     board('shelf-' + i, 'Shelf ' + i, [0, y, bodyZ - 7.5],
       [innerWidth, t, bodyDepth - 15], ['Shelf', [WIDTH, DEPTH, HEIGHT]]);
+  });
+
+  function drawer(id, name, x, y, faceWidth, faceHeight, boxWidth, boxDepth, extension, boxHeightLimit, upper = false) {
+    const boxZ = frontEdge - boxDepth / 2 - 8;
+    const boxHeight = Math.min(boxHeightLimit, faceHeight - 18);
+    const bottomY = -faceHeight / 2 + 12;
+    add(id, name, [x, y, open ? boxDepth * extension : 0], { openable: true });
+    const face = board(id + '-face', name + ' face', [0, 0, faceZ], [faceWidth, faceHeight, t],
+      ['Drawer front', [WIDTH, HEIGHT, DEPTH]], { parent: id, style: 'slab' });
+    frontHandle(id + '-handle', name, face, upper);
+    const plywood = { parent: id, material: 'plywood' };
+    const boxY = bottomY + (boxHeight + 6) / 2;
+    for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
+      board(id + '-' + side.toLowerCase(), name + ' ' + side.toLowerCase() + ' side',
+        [sign * (boxWidth + 12) / 2, boxY, boxZ], [12, boxHeight, boxDepth],
+        ['Drawer box side', [DEPTH, HEIGHT, WIDTH], 'Plywood'], plywood);
+    }
+    for (const [side, sign] of [['front', 1], ['back', -1]]) {
+      board(id + '-' + side, name + ' box ' + side,
+        [0, boxY, boxZ + sign * (boxDepth - 12) / 2], [boxWidth, boxHeight, 12],
+        ['Drawer box front / back', [WIDTH, HEIGHT, DEPTH], 'Plywood'], plywood);
+    }
+    board(id + '-bottom', name + ' bottom', [0, bottomY, boxZ], [boxWidth, 6, boxDepth],
+      ['Drawer bottom', [WIDTH, DEPTH, HEIGHT], 'Plywood'], plywood);
   }
 
-  if (type === 'drawer' || template.drawerRatios) {
-    const boxDepth = bodyDepth - 45, boxWidth = innerWidth - 52;
-    const boxZ = frontEdge - boxDepth / 2 - 8;
-    function drawer(row, y, faceHeight, extension, boxHeightLimit) {
-      const id = 'drawer-' + (row + 1), name = 'Drawer ' + (row + 1);
-      const boxHeight = Math.min(boxHeightLimit, faceHeight - 18);
-      const bottomY = -faceHeight / 2 + 12;
-      add(id, name, [0, y, open ? boxDepth * extension : 0], { openable: true });
-      const face = board(id + '-face', name + ' face', [0, 0, faceZ], [w - 4, faceHeight, t],
-        ['Drawer front', [WIDTH, HEIGHT, DEPTH]], { parent: id, style: 'slab' });
-      frontHandle(id + '-handle', name, face);
-      const plywood = { parent: id, material: 'plywood' };
-      const boxY = bottomY + (boxHeight + 6) / 2;
-      for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
-        board(id + '-' + side.toLowerCase(), name + ' ' + side.toLowerCase() + ' side',
-          [sign * (boxWidth + 12) / 2, boxY, boxZ], [12, boxHeight, boxDepth],
-          ['Drawer box side', [DEPTH, HEIGHT, WIDTH], 'Plywood'], plywood);
-      }
-      for (const [side, sign] of [['front', 1], ['back', -1]]) {
-        board(id + '-' + side, name + ' box ' + side,
-          [0, boxY, boxZ + sign * (boxDepth - 12) / 2], [boxWidth, boxHeight, 12],
-          ['Drawer box front / back', [WIDTH, HEIGHT, DEPTH], 'Plywood'], plywood);
-      }
-      board(id + '-bottom', name + ' bottom', [0, bottomY, boxZ], [boxWidth, 6, boxDepth],
-        ['Drawer bottom', [WIDTH, DEPTH, HEIGHT], 'Plywood'], plywood);
-    }
+  const drawerUnit = type === 'drawer' || template.drawerRatios;
+  const replacesSlideOuts = customPanels.length || customFronts.length;
+  if (drawerUnit && !replacesSlideOuts) {
+    const stockDrawer = (row, y, faceHeight, extension, boxHeightLimit) => drawer(`drawer-${row + 1}`, `Drawer ${row + 1}`,
+      0, y, w - 4, faceHeight, innerWidth - 52, bodyDepth - 45, extension, boxHeightLimit);
     if (template.drawerRatios) {
       const ratios = item.drawerRatios ?? template.drawerRatios;
       const gap = 4;
@@ -232,14 +225,14 @@ export function cabinetParts(item, template) {
       const remainder = space - heights.reduce((sum, height) => sum + height, 0);
       let top = toe + bodyHeight - gap - remainder / 2;
       heights.forEach((faceHeight, row) => {
-        drawer(row, top - faceHeight / 2, faceHeight, 0.72 - row * 0.12, 200);
+        stockDrawer(row, top - faceHeight / 2, faceHeight, 0.72 - row * 0.12, 200);
         top -= faceHeight + gap;
       });
     } else {
       const faceHeight = Math.floor((bodyHeight - 8) / 3);
-      for (let row = 0; row < 3; row++) drawer(row, toe + (row + 0.5) * bodyHeight / 3, faceHeight, 0.86 - row * 0.12, 110);
+      for (let row = 0; row < 3; row++) stockDrawer(row, toe + (row + 0.5) * bodyHeight / 3, faceHeight, 0.86 - row * 0.12, 110);
     }
-  } else if (template.pullout) {
+  } else if (template.pullout && !replacesSlideOuts) {
     const trayWidth = innerWidth - 22;
     const trayDepth = bodyDepth - 40;
     const trayZ = frontEdge - trayDepth / 2 - 8;
@@ -266,7 +259,7 @@ export function cabinetParts(item, template) {
           [width - 10, 38, 5], undefined, { parent: id, material: 'metal' });
       }
     }
-  } else if (type !== 'shelf') {
+  } else if (type !== 'shelf' && !drawerUnit && !template.pullout) {
     const columns = bayHinges?.length ?? template.frameDoors ?? (w > 620 ? 2 : 1);
     const rows = type === 'tall' ? 2 : 1;
     const doorWidth = Math.floor(w / columns) - 4, doorHeight = Math.floor(bodyHeight / rows) - 4;
@@ -280,8 +273,11 @@ export function cabinetParts(item, template) {
         const label = section + side + 'door' + (columns > 2 ? ` ${col + 1}` : '');
         const name = label[0].toUpperCase() + label.slice(1);
         const hinge = template.reversibleHinge && item.hingeSide === 'right' ? 1 : bayHinges?.[col] ?? (col === 0 ? -1 : 1);
-        const x = (col + 0.5) * w / columns - w / 2 + hinge * doorWidth / 2;
+        const centerX = (col + 0.5) * w / columns - w / 2;
+        const x = centerX + hinge * doorWidth / 2;
         const y = toe + (row + 0.5) * bodyHeight / rows;
+        if (customFronts.some(front => front.left + 2 < centerX + doorWidth / 2 && front.right - 2 > centerX - doorWidth / 2
+          && front.bottom + 2 < y + doorHeight / 2 && front.top - 2 > y - doorHeight / 2)) continue;
         const door = board(id, name, [x, y, faceZ + pivotDepth], [doorWidth, doorHeight, t], ['Door', [WIDTH, HEIGHT, DEPTH]],
           { style: 'slab', centerZ: -pivotDepth, yaw: open ? hinge * (bayHinges ? 84 : 100) : 0, openable: true });
         if (!door) continue;
@@ -289,6 +285,33 @@ export function cabinetParts(item, template) {
         const upper = template.category === 'Wall' || (type === 'tall' && row > 0);
         frontHandle(id + '-handle', name, door, upper, hinge);
       }
+    }
+  }
+
+  for (const panel of customPanels) {
+    const { left, right, bottom, top, back, front } = panel;
+    const horizontal = panel.orientation === 'horizontal';
+    const name = horizontal ? 'Interior shelf' : 'Interior divider';
+    const cutAxes = horizontal ? [WIDTH, DEPTH, HEIGHT] : [HEIGHT, DEPTH, WIDTH];
+    const interiorFace = horizontal ? ['top', 'bottom'] : ['left', 'right'];
+    board(panel.partId, name, [(left + right) / 2, (bottom + top) / 2, (back + front) / 2],
+      [right - left, top - bottom, front - back], [name, cutAxes], { interiorFace, parametric: true });
+  }
+  for (const front of customFronts) {
+    const { left, right, bottom, top, back, front: edge, frontType } = front;
+    const prefix = `interior-${front.id}`;
+    const width = right - left - 4, height = top - bottom - 4;
+    const x = (left + right) / 2, y = (bottom + top) / 2;
+    const upper = template.category === 'Wall' || (type === 'tall' && y > bodyY);
+    if (frontType === 'drawer') {
+      drawer(`${prefix}-drawer`, 'Compartment drawer', x, y, width, height, right - left - 28, edge - back - 24, 0.8, 200, upper);
+    } else {
+      const hinge = item.hingeSide === 'right' ? 1 : -1;
+      const door = board(`${prefix}-door`, 'Compartment door', [x + hinge * width / 2, y, faceZ], [width, height, t],
+        ['Door', [WIDTH, HEIGHT, DEPTH]], { style: 'slab', yaw: open ? hinge * 94 : 0, openable: true });
+      if (!door) continue;
+      door.center = -hinge * door.size[0] / 2;
+      frontHandle(`${prefix}-door-handle`, door.name, door, upper, hinge);
     }
   }
 

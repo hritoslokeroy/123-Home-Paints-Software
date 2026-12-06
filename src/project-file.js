@@ -1,6 +1,7 @@
 import { catalogById, finishById } from './design.js';
 import { drawerRatioLimit, partDimensions, partOffsetLimit, partSizeLimit } from './cabinet-parts.js';
 import { fabricationFields, lowerHandleOptions, upperHandleOptions } from './cabinet-options.js';
+import { readCabinetInterior, supportsCabinetInterior } from './cabinet-interior.js';
 import { builtGraniteType, maxSlabRuns, slabLimits } from './granite-build.js';
 import { minimumWindowSize, perimeterWalls, roomDimensionLimits, structureLimits, windowMargin, windowTemplates } from './room-structure.js';
 import { countertopMaterials, countertopOverhangLimit, floorMaterials, graniteMaterials, minCountertopThickness, tileLimits, wallTileLayouts, wallTileTextures } from './surface-options.js';
@@ -17,6 +18,7 @@ const customPanelVersion = 8;
 const cabinetParametersVersion = 9;
 const workshopVersion = 10;
 const cabinetFrontsVersion = 11;
+const cabinetInteriorVersion = 12;
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const partIdPattern = /^[a-z][a-z0-9-]{0,54}$/;
 
@@ -51,7 +53,8 @@ export function serializeProject(project) {
     || structure?.partitions?.some(wall => !between(wall.length, 300, 17000) || !between(wall.x, -6000, 6000) || !between(wall.z, -6000, 6000))
     || structure?.beams?.some(beam => beam.angle !== undefined) || Object.values(structure?.windows ?? {}).some(window => window.turns !== undefined)
     || project.items.some(item => item.type === builtGraniteType || Object.values(item.partEdits ?? {}).some(edit => ['rotation', 'rotationX', 'rotationZ'].some(field => edit?.[field] !== undefined)));
-  const version = hasCabinetFronts ? cabinetFrontsVersion : hasDesignChanges ? workshopVersion : hasCabinetParameters ? cabinetParametersVersion : hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion
+  const hasCabinetInterior = project.items.some(item => item.cabinetInterior !== undefined);
+  const version = hasCabinetInterior ? cabinetInteriorVersion : hasCabinetFronts ? cabinetFrontsVersion : hasDesignChanges ? workshopVersion : hasCabinetParameters ? cabinetParametersVersion : hasCustomPanels ? customPanelVersion : hasFullBase ? fullBaseVersion
     : hasSemiBase ? semiBaseVersion : hasNewStructure ? openingsVersion : hasRoomSetup ? roomSetupVersion
     : hasFinishes ? finishesVersion : hasCabinetChanges ? cabinetPartsVersion : originalVersion;
   return JSON.stringify({ format, version, project }, null, 2) + '\n';
@@ -284,6 +287,10 @@ export function parseProjectItem(item) {
     result.drawerRatios = item.drawerRatios;
   }
   if (item.partEdits !== undefined) result.partEdits = readPartEdits(item.partEdits);
+  if (item.cabinetInterior !== undefined) {
+    if (!supportsCabinetInterior(template)) throw new Error('The project contains an invalid cabinet interior layout.');
+    result.cabinetInterior = readCabinetInterior(item.cabinetInterior);
+  }
   for (const field of ['rotationX', 'rotationZ']) {
     if (item[field] === undefined) continue;
     if (!between(item[field], 0, 359)) throw new Error('The project contains an invalid rotation.');
@@ -309,7 +316,7 @@ export function parseProjectFile(text) {
     throw new Error('This file could not be read as a 123 Home Visualizer project.');
   }
   if (contents?.format !== format || ![originalVersion, cabinetPartsVersion, finishesVersion, roomSetupVersion, openingsVersion, semiBaseVersion,
-    fullBaseVersion, customPanelVersion, cabinetParametersVersion, workshopVersion, cabinetFrontsVersion].includes(contents.version)) {
+    fullBaseVersion, customPanelVersion, cabinetParametersVersion, workshopVersion, cabinetFrontsVersion, cabinetInteriorVersion].includes(contents.version)) {
     throw new Error('Choose a supported 123 Home Visualizer project (.123hv).');
   }
   const project = contents.project;

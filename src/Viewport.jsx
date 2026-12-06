@@ -2,21 +2,42 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { catalogById } from './design';
+import { partDimensionLimits } from './cabinet-parts';
 import { isCabinet } from './cabinet-placement';
 import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
+import { modelDimensionLimits } from './model-dimensions';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
 import { addMeshEdges, addModelEdges } from './viewport-edges';
 import { bindCameraNavigation } from './viewport-camera-navigation';
 import { createGizmos } from './viewport-gizmos';
 import { bindViewportInteractions } from './viewport-interactions';
-import { bindRoomInteractions } from './viewport-room-interactions';
+import { bindRoomInteractions, roomScaleTarget } from './viewport-room-interactions';
 import { positionCabinetTools, ViewportBrushPreview, ViewportCabinetTools } from './ViewportCabinetTools';
 import { insideRoom, perspectiveDirection, perspectiveFitDistance, wallIsVisible } from './viewport-math';
 
 const minZoom = 0.45;
 const maxZoom = 5;
 const noGaps = [];
+const scaleDimensions = [['x', 'width'], ['y', 'height'], ['z', 'depth']];
+const up = new T.Vector3(0, 1, 0);
+
+function scalableModelDimensions(item, part) {
+  const template = catalogById[item.type];
+  if (template.built || part?.parametric) return null;
+  const dimensions = {};
+  for (const [index, [axis, field]] of scaleDimensions.entries()) {
+    const size = part ? (part.size?.[index] ?? (axis === 'x' ? part.length : undefined)) : item[field];
+    if (size > 0) {
+      const hingeSide = axis === 'x' ? part?.center : 0;
+      dimensions[axis] = { field, size,
+        sign: Math.sign(hingeSide || 1),
+        fixedEdge: Boolean(hingeSide || (!part && axis === 'y')),
+        limits: part ? partDimensionLimits(item, part, field) : modelDimensionLimits(template, field) };
+    }
+  }
+  return Object.keys(dimensions).length ? dimensions : null;
+}
 
 function localBounds(model) {
   model.updateWorldMatrix(true, true);
@@ -89,7 +110,7 @@ export async function createThumbnails(entries) {
 
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront, brushSample,
+  onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront, brushSample, onInteriorHover,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
@@ -103,7 +124,7 @@ export const Viewport = forwardRef(function Viewport({
   const target = tool === 'place-adjacent' && placementTarget !== selected ? project.items.find(item => item.id === placementTarget) : null;
   const brush = tool === 'finish-brush' || tool === 'handle-brush';
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront,
+    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront, onInteriorHover,
     onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); },
     onBrushHover: (event, surface) => {
       const preview = brushCursor.current;
@@ -172,6 +193,14 @@ export const Viewport = forwardRef(function Viewport({
     const selectionColor = '#f47d29';
     const selectedEdges = new T.LineBasicMaterial({ color: selectionColor, depthWrite: false, toneMapped: false });
     selectedEdges.onBeforeCompile = edgeMaterial.onBeforeCompile;
+    const interiorMaterial = new T.MeshBasicMaterial({ color: selectionColor, transparent: true, opacity: 0.2,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
+    const interiorPlaceholder = new T.BufferGeometry();
+    const interiorOverlay = new T.Mesh(interiorPlaceholder, interiorMaterial);
+    interiorOverlay.raycast = () => {};
+    interiorOverlay.renderOrder = 2;
+    const flashDuration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 440;
+    let flashEnds = 0;
     const gizmos = createGizmos();
     const ceilingGuide = new T.LineBasicMaterial({ color: '#a67b5f', transparent: true, opacity: 0.6 });
     const ceilingOutline = new T.LineLoop(new T.BufferGeometry(), ceilingGuide);
@@ -194,7 +223,7 @@ export const Viewport = forwardRef(function Viewport({
       renderer, camera: perspective, controls, items, shell, gizmos, ceilingOutline, wallEnds, roomParts: [], roomSlabs: [],
       walls: [], partitions: [], pillars: [], planWindows: [], staging: [], pendants: [], beams: [],
       selectedModel: null, selectedItem: null, partCenter: null, invalidate, layoutGizmos, zoom, frame, frameSelection,
-      updateSettings, rebuildRoom, rebuildItems, updateWireframe, updateSelection, recenterAfterResize,
+      updateSettings, rebuildRoom, rebuildItems, updateWireframe, updateSelection, recenterAfterResize, highlightInterior,
     };
 
     let drawFrame = 0;
@@ -203,6 +232,14 @@ export const Viewport = forwardRef(function Viewport({
     const keyboard = bindCameraNavigation(controls, () => props.current.keyboardNavigation, invalidate);
     function invalidate() {
       if (!drawFrame) drawFrame = requestAnimationFrame(draw);
+    }
+    function highlightInterior(target) {
+      if (target === interiorOverlay.parent) return;
+      interiorOverlay.removeFromParent();
+      interiorOverlay.geometry = target?.geometry ?? interiorPlaceholder;
+      if (target) target.add(interiorOverlay);
+      flashEnds = target ? performance.now() + flashDuration : 0;
+      invalidate();
     }
     function draw(time) {
       drawFrame = 0;
@@ -213,8 +250,10 @@ export const Viewport = forwardRef(function Viewport({
       layoutRoomSelection();
       layoutGizmos();
       positionCabinetTools(cabinetOverlay.current, g.camera, host.clientWidth, host.clientHeight, props.current.gaps, controls.enabled);
+      const flashing = flashEnds > time;
+      interiorMaterial.opacity = flashing ? 0.19 + 0.28 * (flashEnds - time) / flashDuration : 0.19;
       renderer.render(scene, g.camera);
-      if (movingCamera) invalidate();
+      if (movingCamera || flashing) invalidate();
     }
     function applyRoomVisibility(camera) {
       const isPlan = camera.isOrthographicCamera === true;
@@ -297,13 +336,22 @@ export const Viewport = forwardRef(function Viewport({
     }
     function layoutGizmos() {
       const { selectedModel, selectedItem, partCenter, camera } = g;
-      const { tool, roomSetup, roomSelection } = props.current;
+      const { tool, roomSetup, roomSelection, project: { room } } = props.current;
       const roomTargetForRotation = tool === 'rotate' && roomSelection && roomSelection.kind !== 'windows'
         ? roomTarget(roomSelection.kind !== 'ceiling') : null;
+      const scaleTarget = tool === 'scale' ? roomScaleTarget(room, roomSelection, roomTarget())
+        ?? (!roomSetup && selectedModel && g.modelDimensions && { target: selectedModel, dimensions: g.modelDimensions }) : null;
       g.rotatingRoom = roomTargetForRotation;
-      gizmos.root.visible = Boolean(roomTargetForRotation || (selectedModel && !roomSetup && (tool === 'move' || tool === 'rotate')));
+      g.scaleTarget = scaleTarget;
+      const modelTransform = selectedModel && !selectedModel.userData.scalePart?.parametric
+        && !roomSetup && (tool === 'move' || tool === 'rotate');
+      gizmos.root.visible = Boolean(scaleTarget || roomTargetForRotation || modelTransform);
       if (!gizmos.root.visible) return;
-      if (roomTargetForRotation) {
+      if (scaleTarget) {
+        const target = scaleTarget.target;
+        if (scaleTarget.selection) target.getWorldPosition(gizmos.root.position);
+        else target.localToWorld(gizmos.root.position.copy(partCenter ?? new T.Vector3(0, selectedItem.height / 2000, 0)));
+      } else if (roomTargetForRotation) {
         if (roomTargetForRotation === highlightedRoom) gizmos.root.position.copy(roomCenter);
         else roomTargetForRotation.getWorldPosition(gizmos.root.position);
       } else if (partCenter) {
@@ -323,6 +371,25 @@ export const Viewport = forwardRef(function Viewport({
       const metersPerPixel = height / Math.max(1, host.clientHeight);
       gizmos.move.visible = tool === 'move';
       gizmos.rotate.visible = tool === 'rotate';
+      gizmos.scale.visible = Boolean(scaleTarget);
+      if (scaleTarget) {
+        const { target, dimensions, selection } = scaleTarget;
+        target.getWorldQuaternion(gizmos.scale.quaternion);
+        for (const handle of gizmos.grips) {
+          const spec = dimensions[handle.axis];
+          handle.group.visible = Boolean(spec && (!isPlan || handle.axis !== 'y'));
+          if (!handle.group.visible) continue;
+          const extent = target.scale[handle.axis] * (selection ? 1 : spec.size / 1000);
+          const distance = Math.max(extent / 2 + 16 * metersPerPixel, 38 * metersPerPixel);
+          handle.group.quaternion.setFromUnitVectors(up, handle.direction.clone().multiplyScalar(spec.sign ?? 1));
+          handle.shaft.scale.set(1.5 * metersPerPixel, distance, 1.5 * metersPerPixel);
+          handle.shaft.position.y = distance / 2;
+          handle.grip.scale.setScalar(10 * metersPerPixel);
+          handle.hit.scale.setScalar(20 * metersPerPixel);
+          handle.grip.position.y = handle.hit.position.y = distance;
+        }
+        return;
+      }
       gizmos.move.scale.setScalar(83 * metersPerPixel);
       const radius = roomTargetForRotation ? 59 * metersPerPixel
         : partCenter ? g.partRadius : Math.hypot(selectedItem.width, selectedItem.depth) / 2000 + 0.14;
@@ -386,6 +453,7 @@ export const Viewport = forwardRef(function Viewport({
       keyboard.stop();
       interactions.cancel();
       roomInteractions.cancel();
+      highlightInterior(null);
     }
     g.cancelInteraction = cancelInteraction;
 
@@ -486,6 +554,7 @@ export const Viewport = forwardRef(function Viewport({
     }
     function rebuildItems() {
       interactions.cancelModelDrag();
+      highlightInterior(null);
       const current = props.current.project.items;
       const { covers, holes } = fittedGranite(current, catalogById);
       const next = new Map(current.map(item => {
@@ -538,6 +607,8 @@ export const Viewport = forwardRef(function Viewport({
       const part = partMode && selectedPart ? model?.getObjectByName(selectedPart) : null;
       g.selectedItem = item;
       g.selectedModel = partMode ? part : model;
+      const scalePart = part?.userData.scalePart;
+      g.modelDimensions = item && (!partMode || scalePart) ? scalableModelDimensions(item, scalePart) : null;
       g.partCenter = null;
       if (part) {
         const bounds = localBounds(part);
@@ -564,6 +635,9 @@ export const Viewport = forwardRef(function Viewport({
       roomInteractions.dispose();
       cancelAnimationFrame(drawFrame);
       controls.dispose();
+      interiorOverlay.removeFromParent();
+      interiorPlaceholder.dispose();
+      interiorMaterial.dispose();
       highlightRoom(null);
       for (const object of [shell, items]) disposeModel(object);
       gizmos.dispose();
