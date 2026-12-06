@@ -92,4 +92,4 @@ npm run package:win
 
 `npm run desktop` builds and opens the app in Electron. `npm run package:win` builds the full Windows x64 NSIS installer in `release/`. The build runs on Windows, or on Linux x64 with Wine and a graphical display (including Xvfb). `npm run dev` starts the browser edition for UI development.
 
-The Windows installer embeds `desktop/windows/installer-serial-digest.nsh`. Its SHA-256 digest is computed from the uppercase serial with spaces and hyphens removed, encoded as UTF-16LE. For unattended installation, supply a valid key in the installer process environment as `VISUALIZER_INSTALLER_SERIAL` and use `/S`.
+`desktop/windows/installer.nsh` embeds the SHA-256 digest of the uppercase serial with spaces and hyphens removed, encoded as UTF-16LE. For unattended installation, supply a valid key in the installer process environment as `VISUALIZER_INSTALLER_SERIAL` and use `/S`.
