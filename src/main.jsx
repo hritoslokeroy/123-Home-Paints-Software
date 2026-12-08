@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeftRight, Box, Camera, Check, ChevronDown, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Folder, GripHorizontal, Hand, Image, Layers3, Maximize, Minus,
+  CircleHelp, ClipboardList, Copy, Folder, GripHorizontal, Hand, Image, Layers3, LockKeyhole, Maximize, Minus,
   MousePointer2, Move, Orbit, Paintbrush, PanelsTopLeft, Plus, Redo2, RotateCw, Ruler, Scaling, Settings2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
@@ -10,7 +10,7 @@ import '@fontsource-variable/manrope';
 import { cabinetParts, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
 import { supportsCabinetInterior } from './cabinet-interior';
 import { upperHandleOptions } from './cabinet-options';
-import { adjacentPlacement, cabinetGaps, isCabinet, moveForGap, placementRelation } from './cabinet-placement';
+import { adjacentPlacement, cabinetGaps, findFloorPlacement, isCabinet, moveForGap, placementRelation } from './cabinet-placement';
 import { applyCabinetParameters, catalogById, copyProject, cutCsv, cutParts, cutSpecificationColumns, emptyProject, finishById, makeItem, sampleProject } from './design';
 import { createThumbnails, Viewport } from './Viewport';
 import { CabinetGapFields } from './ViewportCabinetTools';
@@ -28,7 +28,7 @@ import { RoomWindowControls } from './RoomWindowControls';
 import { UniversalParameters } from './UniversalParameters';
 import { WallWorkspace } from './WallWorkspace';
 import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
-import { fittedWindow, perimeterRun, perimeterWalls, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows, rotateRoomWindow } from './room-structure';
+import { fittedWindow, isWallKind, perimeterRun, perimeterWalls, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows, rotateRoomWindow, sameWallGeometry } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
@@ -59,6 +59,7 @@ const cabinetToolKeys = { o: 'place-adjacent', k: 'finish-brush', j: 'handle-bru
 const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, scaleTool, ...navigationTools,
   ['place-adjacent', ArrowLeftRight, 'Place beside cabinet (O)'], ['finish-brush', Paintbrush, 'Copy front finish (K)'], ['handle-brush', GripHorizontal, 'Copy handle (J)']];
 const noGaps = [];
+const wallsLockedMessage = 'Wall geometry is locked here. Open Room setup to edit walls.';
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
 function loadProjects() {
@@ -111,20 +112,20 @@ function RoomFinishes({ room, staged, updateRoom }) {
   </>;
 }
 
-function RoomDimensions({ room, updateRoom }) {
+function RoomDimensions({ room, updateRoom, wallsLocked }) {
   const area = (room.width * room.depth / 1e6).toFixed(1);
   return <>
     <div className="room-info"><strong>{area} m²</strong><span>Floor area</span></div>
     <section className="inspect-section">
       <h3>Room dimensions <span>mm</span></h3>
-      <div className="dimension-grid">{sizeFields.map(([field, label]) =>
+      <fieldset className="dimension-grid room-wall-fields" disabled={wallsLocked}>{sizeFields.map(([field, label]) =>
         <NumberField key={field} label={label} value={room[field]} min={roomDimensionLimits[field][0]}
-          max={roomDimensionLimits[field][1]} onChange={value => updateRoom({ [field]: value })} />)}</div>
+          max={roomDimensionLimits[field][1]} onChange={value => updateRoom({ [field]: value })} />)}</fieldset>
     </section>
   </>;
 }
 
-function RoomComponents({ project, updateRoom, selection, onSelect, onTransform, onRotate, onRemove, onWallEditor }) {
+function RoomComponents({ project, updateRoom, selection, onSelect, onTransform, onRotate, onRemove, onWallEditor, wallsLocked }) {
   const { room, staged } = project;
   const structure = roomStructure(room);
   const windows = roomWindows(room, staged);
@@ -137,6 +138,8 @@ function RoomComponents({ project, updateRoom, selection, onSelect, onTransform,
   ];
   const key = element => `${element.kind}:${element.id}`;
   const active = elements.find(element => element.kind === selection?.kind && element.id === selection.id);
+  const wall = isWallKind(active?.kind);
+  const canTransform = active && !(wallsLocked && wall);
   const turns = active?.kind === 'windows' ? 90 : 45;
   const slab = active && ['floor', 'ceiling'].includes(active.kind);
 
@@ -150,16 +153,17 @@ function RoomComponents({ project, updateRoom, selection, onSelect, onTransform,
         <option value="">Select an element</option>
         {elements.map(element => <option key={key(element)} value={key(element)}>{element.name}</option>)}
       </select>
+      {wallsLocked && <p className="structure-hint room-wall-lock"><LockKeyhole size={13} /> {wallsLockedMessage}</p>}
       {active && <div className="room-element-actions">
-        <button className="button secondary" type="button" title={`Rotate ${turns}° (Space)`} aria-keyshortcuts="Space" onClick={onRotate}><RotateCw size={14} /> Rotate {turns}°</button>
-        {['perimeter', 'partitions'].includes(active.kind) && <button className="button secondary" type="button" onClick={onWallEditor}><PanelsTopLeft size={14} /> Edit wall</button>}
-        <IconButton icon={Trash2} label="Delete selected room element" className="delete-button" onClick={onRemove} />
+        {canTransform && <button className="button secondary" type="button" title={`Rotate ${turns}° (Space)`} aria-keyshortcuts="Space" onClick={onRotate}><RotateCw size={14} /> Rotate {turns}°</button>}
+        {wall && <button className="button secondary" type="button" onClick={onWallEditor}><PanelsTopLeft size={14} /> Edit wall</button>}
+        {canTransform && <IconButton icon={Trash2} label="Delete selected room element" className="delete-button" onClick={onRemove} />}
       </div>}
       {slab && <div className="wall-end-fields"><NumberField label={`${active.name} angle`} value={structure[`${active.kind}Angle`] ?? 0}
         unit="°" onChange={angle => onTransform(active, { angle })} /></div>}
     </section>
-    <RoomDimensions room={room} updateRoom={updateRoom} />
-    <RoomStructureControls room={room} updateRoom={updateRoom} selection={selection} onSelect={onSelect} onTransform={onTransform} />
+    <RoomDimensions room={room} updateRoom={updateRoom} wallsLocked={wallsLocked} />
+    <RoomStructureControls room={room} updateRoom={updateRoom} selection={selection} onSelect={onSelect} onTransform={onTransform} wallsLocked={wallsLocked} />
     <RoomWindowControls key={project.id} room={room} staged={staged} updateRoom={updateRoom} selection={selection} onSelect={onSelect} />
     <RoomFinishes room={room} staged={staged} updateRoom={updateRoom} />
   </>;
@@ -443,10 +447,15 @@ function App() {
 
   function updateProject(next, track = true) {
     const current = projectRef.current;
+    if (!roomSetup && !sameWallGeometry(current.room, next.room)) {
+      notify(wallsLockedMessage);
+      return false;
+    }
     if (track) setHistory(state => ({ past: [...state.past.slice(-39), current], future: [] }));
     projectRef.current = next;
     setLibrary(state => ({ ...state, projects: state.projects.map(entry => entry.id === next.id ? next : entry) }));
     setDirty(true);
+    return true;
   }
 
   function applyUniversalParameters(parameters) {
@@ -460,14 +469,14 @@ function App() {
   function undo() {
     if (!history.past.length) return;
     const current = projectRef.current;
-    updateProject(history.past.at(-1), false);
+    if (!updateProject(history.past.at(-1), false)) return;
     setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
   }
 
   function redo() {
     if (!history.future.length) return;
     const current = projectRef.current;
-    updateProject(history.future[0], false);
+    if (!updateProject(history.future[0], false)) return;
     setHistory({ past: [...history.past, current], future: history.future.slice(1) });
   }
 
@@ -634,15 +643,22 @@ function App() {
   }
 
   function add(entry, overrides = {}) {
+    const model = applyCabinetParameters(instantiateModel(entry, overrides), projectRef.current.cabinetParameters);
+    addToFloor(model);
+  }
+
+  function addToFloor(model) {
     const current = projectRef.current;
-    const across = (entry.item?.type ?? entry.id) === 'island' ? 0 : Math.min(current.room.width / 2 - entry.size[0] / 2, 1650);
-    const modelItem = applyCabinetParameters(instantiateModel(entry, {
-      x: Math.round(across), z: Math.round(Math.min(current.room.depth / 2 - entry.size[2] / 2, 1180)), ...overrides,
-    }), current.cabinetParameters);
-    updateProject({ ...current, items: [...current.items, modelItem] });
-    select(modelItem.id);
+    const position = findFloorPlacement(model, current);
+    if (!position) {
+      notify(`No clear floor space fits ${model.name}.`);
+      return;
+    }
+    const placed = { ...model, ...position };
+    updateProject({ ...current, items: [...current.items, placed] });
+    select(placed.id);
     setTool('move');
-    notify(`${modelItem.name} added. Drag to position it.`);
+    notify(`${placed.name} added. Drag to position it.`);
   }
 
   function addVerticalSlab(cabinet) {
@@ -738,6 +754,10 @@ function App() {
   }
 
   function moveRoomElement({ kind, id }, changes) {
+    if (!roomSetup && isWallKind(kind)) {
+      notify(wallsLockedMessage);
+      return;
+    }
     const current = projectRef.current;
     const { room, staged } = current;
     const structure = roomStructure(room);
@@ -778,17 +798,8 @@ function App() {
   }
 
   function duplicate() {
-    const current = projectRef.current;
-    const original = current.items.find(entry => entry.id === selected);
-    if (!original) return;
-    const next = makeItem(original.type, {
-      ...original, id: crypto.randomUUID(),
-      x: Math.min(original.x + 250, current.room.width / 2),
-      z: Math.min(original.z + 250, current.room.depth / 2),
-    });
-    updateProject({ ...current, items: [...current.items, next] });
-    select(next.id);
-    setTool('move');
+    const original = projectRef.current.items.find(entry => entry.id === selected);
+    if (original) addToFloor({ ...original, id: crypto.randomUUID() });
   }
 
   function focusSelection() {
@@ -798,6 +809,10 @@ function App() {
   function remove() {
     if (roomSelection) {
       const { kind, id } = roomSelection;
+      if (!roomSetup && isWallKind(kind)) {
+        notify(wallsLockedMessage);
+        return;
+      }
       const { room, staged } = projectRef.current;
       const structure = roomStructure(room);
       const changes = { structure };
@@ -852,6 +867,7 @@ function App() {
   }
 
   function enterKitchen() {
+    viewport.current?.cancelInteraction();
     setView('3D');
     setTool('select');
     setInspectorMode(roomSelection ? 'Room' : 'Object');
@@ -1017,7 +1033,7 @@ function App() {
   const brushName = tool === 'finish-brush' ? finishById[brushSample]?.name : upperHandleOptions[brushSample]?.name;
   const cabinetHint = tool === 'place-adjacent' ? 'Point to another cabinet and choose a side.'
     : brushName ? `${brushName} · Click fronts to apply.` : tool === 'finish-brush' ? 'Click a front to copy its finish.' : 'Click a front or handle to copy the handle.';
-  const roomControls = { selection: roomSelection, onSelect: selectRoomElement, onTransform: moveRoomElement,
+  const roomControls = { selection: roomSelection, wallsLocked: !roomSetup, onSelect: selectRoomElement, onTransform: moveRoomElement,
     onRotate: rotateSelection, onRemove: remove, onWallEditor: openWallEditor };
 
   return <>
@@ -1072,7 +1088,7 @@ function App() {
           removed={removedModels} onRemove={entry => setModelRemoved(entry, true)} onRestore={entry => setModelRemoved(entry, false)} />}
         <section className="viewport">
           <Viewport ref={viewport} project={project} selected={selected} partMode={editingParts} selectedPart={selectedComponent?.id ?? null}
-            view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
+            view={view} wireframe={wireframe} tool={tool} snap={snap} roomSetup={roomSetup} wallsLocked={!roomSetup} roomSelection={roomSelection} onRoomSelect={selectRoomElement} onRoomTransform={moveRoomElement}
             onSelect={selectInViewport} onTransform={updateItem} onPartTransform={updateCabinetPart} onZoom={setZoom}
             keyboardNavigation={!dialog && (roomSetup || section === 'Design')} gaps={cabinetAction ? noGaps : gaps}
             onGapChange={editCabinetGap} onPlace={placeCabinetBeside} onApplyFront={applyFrontBrush} brushSample={brushSample}

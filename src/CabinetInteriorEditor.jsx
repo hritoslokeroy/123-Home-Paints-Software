@@ -16,6 +16,8 @@ const zoneSize = zone => `${measured(zone.right - zone.left)} × ${measured(zone
 function initialSelection(layout, partId, point) {
   const panel = partId && layout.panels.find(entry => entry.partId === partId);
   if (panel) return panel.id;
+  const compartment = /^interior-(c[0-9]{2}[ab]*)-(?:door|drawer)$/.exec(partId)?.[1];
+  if (compartment && layout.compartments.some(zone => zone.id === compartment)) return compartment;
   if (!point) return undefined;
   let closest;
   let distance = Infinity;
@@ -159,6 +161,8 @@ export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPar
   const layout = useMemo(() => cabinetInteriorLayout(item, template), [item, template]);
   const [selection, setSelection] = useState(() => initialSelection(layout, initialPartId, initialPoint));
   const [perspective, setPerspective] = useState(false);
+  const [selectedFront, setSelectedFront] = useState(null);
+  const [visibility, setVisibility] = useState({ highlight: true, fronts: false });
   const compartments = layout?.compartments ?? [];
   const panels = layout?.panels ?? [];
   const addedPanels = panels.filter(panel => !panel.stock);
@@ -167,12 +171,17 @@ export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPar
   const zone = !selectedPanel && compartments[zoneIndex];
   const selected = selectedPanel?.id ?? zone?.id;
 
+  function selectInterior(id, front = null) {
+    setSelection(id);
+    setSelectedFront(front);
+  }
+
   function split(orientation) {
     const patch = splitCabinetCompartment(item, template, zone.id, orientation);
     if (!patch) return;
     const next = cabinetInteriorLayout({ ...item, ...patch }, template);
     const added = next.panels.find(panel => !panel.stock && !panels.some(previous => previous.id === panel.id));
-    if (added) setSelection(added.id);
+    if (added) selectInterior(added.id);
     onUpdate(patch);
   }
 
@@ -203,8 +212,9 @@ export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPar
       </div>}
     </>}
     drawing={perspective ? <CabinetInteriorPerspective item={item} panel={selectedPanel} snap={snap} onGap={setGap}
-      onSelect={(partId, point) => setSelection(initialSelection(layout, partId, point))} />
-      : compartments.length ? <CabinetElevation item={item} layout={layout} selected={selected} onSelect={setSelection} onGap={setGap} />
+      selectedFront={selectedFront} visibility={visibility} setVisibility={setVisibility}
+      onSelect={(partId, point, front) => selectInterior(initialSelection(layout, front ?? partId, point), front)} />
+      : compartments.length ? <CabinetElevation item={item} layout={layout} selected={selected} onSelect={selectInterior} onGap={setGap} />
         : <p className="drawing-empty">This cabinet has no editable interior space.</p>}
     drawingFooter={<><span><PanelsLeftBottom size={15} /> {item.width} × {item.height} × {item.depth} mm</span>
       <span>{perspective ? 'Drag the background to orbit. Select a panel, then drag it to move.'
@@ -212,7 +222,7 @@ export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPar
     {compartments.length > 0 && <section className="inspect-section">
       <h2>Interior selection</h2>
       <label className="surface-field"><span>{selectedPanel ? panelName(selectedPanel) : zoneSize(zone)}</span>
-        <select className="select-input interior-selection" aria-label="Interior selection" value={selected} onChange={event => setSelection(event.target.value)}>
+        <select className="select-input interior-selection" aria-label="Interior selection" value={selected} onChange={event => selectInterior(event.target.value)}>
           <optgroup label="Compartments">{compartments.map((entry, index) => <option key={entry.id} value={entry.id}>{zoneName(index)}</option>)}</optgroup>
           {panels.length > 0 && <optgroup label="Panels">{panels.map(entry => <option key={entry.id} value={entry.id}>
             {entry.name ?? `${panelName(entry)} ${addedPanels.indexOf(entry) + 1}`}

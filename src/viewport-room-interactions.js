@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { beamFootprint, beamOffsetLimit, fittedWindow, partitionEndChange, perimeterMove, perimeterRun, roomPositionLimit,
+import { beamFootprint, beamOffsetLimit, fittedWindow, isWallKind, partitionEndChange, perimeterMove, perimeterRun, roomPositionLimit,
   roomStructure, roomWindows, structureLimits, wallEndChange } from './room-structure.js';
 import { normalizeRotation, snapMillimeters } from './viewport-math.js';
 
@@ -237,7 +237,7 @@ export function bindRoomInteractions(viewport, props) {
   }
 
   function begin(event, hit) {
-    if (active) return false;
+    if (active || (props.current.wallsLocked && isWallKind(hit.selection.kind))) return false;
     const update = partDrag(viewport, props.current.project, hit.target, hit.selection, hit.endpoint);
     if (!update) return false;
     cast(event);

@@ -4,7 +4,7 @@ import { beamOffsetLimit, perimeterRun, perimeterWalls, roomPositionLimit, roomS
 
 const beamDirections = { x: { name: 'Along room width' }, z: { name: 'Along room depth' } };
 
-export function RoomStructureControls({ room, updateRoom, selection, onSelect, onTransform }) {
+export function RoomStructureControls({ room, updateRoom, selection, onSelect, onTransform, wallsLocked }) {
   const structure = roomStructure(room);
   const pillars = structure.pillars ?? [];
   const select = (kind, id) => onSelect({ kind, id });
@@ -71,47 +71,49 @@ export function RoomStructureControls({ room, updateRoom, selection, onSelect, o
   }
 
   return <>
-    <section className="inspect-section">
-      <h3>Perimeter walls</h3>
-      <div className="structure-checks">
-        {Object.entries(perimeterWalls).map(([id, { name }]) => <label className={`toggle-field${selection?.kind === 'perimeter' && selection.id === id ? ' selected-structure' : ''}`} key={id}>
-          <input type="checkbox" checked={structure.perimeter[id]}
-            onChange={event => update({ perimeter: { ...structure.perimeter, [id]: event.target.checked } })} /> {name}
-        </label>)}
-      </div>
-      {perimeter && <div className="wall-end-fields">
-        <div className="dimension-grid placement">
-          <NumberField label="Start position" value={perimeter.start} min={structureLimits.wallEnd[0]} max={perimeter.end - 1}
-            onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'start', value))} />
-          <NumberField label="End position" value={perimeter.end} min={perimeter.start + 1} max={structureLimits.wallEnd[1]}
-            onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'end', value))} />
-          <NumberField label="Wall angle" value={perimeter.angle} unit="°" onChange={angle => onTransform(selection, { angle })} />
+    <fieldset className="room-wall-fields" disabled={wallsLocked}>
+      <section className="inspect-section">
+        <h3>Perimeter walls</h3>
+        <div className="structure-checks">
+          {Object.entries(perimeterWalls).map(([id, { name }]) => <label className={`toggle-field${selection?.kind === 'perimeter' && selection.id === id ? ' selected-structure' : ''}`} key={id}>
+            <input type="checkbox" checked={structure.perimeter[id]}
+              onChange={event => update({ perimeter: { ...structure.perimeter, [id]: event.target.checked } })} /> {name}
+          </label>)}
         </div>
-        <p className="structure-hint">{perimeter.length} mm long. Drag either end handle to resize.</p>
-      </div>}
-      <div className="structure-number">
-        <NumberField label="Wall thickness" value={structure.wallThickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]}
-          onChange={wallThickness => update({ wallThickness })} />
-      </div>
-    </section>
-    <section className="inspect-section">
-      <h3>Interior walls <button className="button secondary structure-add" type="button" onClick={addWall}><Plus size={14} /> Add wall</button></h3>
-      {wall && <>
-        <label className="surface-field"><span>Interior wall</span>
-          <select className="select-input" aria-label="Interior wall" value={wall.id} onChange={event => select('partitions', event.target.value)}>
-            {structure.partitions.map((entry, index) => <option key={entry.id} value={entry.id}>Wall {index + 1}</option>)}
-          </select>
-        </label>
-        <div className="dimension-grid placement" key={wall.id}>
-          <NumberField label="Wall length" value={wall.length} min={structureLimits.wallLength[0]} max={structureLimits.wallLength[1]} onChange={value => editWall('length', value)} />
-          <NumberField label="Partition thickness" value={wall.thickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]} onChange={value => editWall('thickness', value)} />
-          <NumberField label="Wall X position" value={Math.round(wall.x)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('x', value)} />
-          <NumberField label="Wall Z position" value={Math.round(wall.z)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('z', value)} />
-          <NumberField label="Wall angle" value={wall.angle} unit="°" onChange={value => editWall('angle', value)} />
+        {perimeter && <div className="wall-end-fields">
+          <div className="dimension-grid placement">
+            <NumberField label="Start position" value={perimeter.start} min={structureLimits.wallEnd[0]} max={perimeter.end - 1}
+              onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'start', value))} />
+            <NumberField label="End position" value={perimeter.end} min={perimeter.start + 1} max={structureLimits.wallEnd[1]}
+              onChange={value => onTransform(selection, wallEndChange(room, selection.id, 'end', value))} />
+            <NumberField label="Wall angle" value={perimeter.angle} unit="°" onChange={angle => onTransform(selection, { angle })} />
+          </div>
+          <p className="structure-hint">{perimeter.length} mm long.{!wallsLocked && ' Drag either end handle to resize.'}</p>
+        </div>}
+        <div className="structure-number">
+          <NumberField label="Wall thickness" value={structure.wallThickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]}
+            onChange={wallThickness => update({ wallThickness })} />
         </div>
-        <button className="button secondary structure-remove" type="button" onClick={() => remove('partitions', wall.id)}><Trash2 size={14} /> Remove wall</button>
-      </>}
-    </section>
+      </section>
+      <section className="inspect-section">
+        <h3>Interior walls <button className="button secondary structure-add" type="button" onClick={addWall}><Plus size={14} /> Add wall</button></h3>
+        {wall && <>
+          <label className="surface-field"><span>Interior wall</span>
+            <select className="select-input" aria-label="Interior wall" value={wall.id} onChange={event => select('partitions', event.target.value)}>
+              {structure.partitions.map((entry, index) => <option key={entry.id} value={entry.id}>Wall {index + 1}</option>)}
+            </select>
+          </label>
+          <div className="dimension-grid placement" key={wall.id}>
+            <NumberField label="Wall length" value={wall.length} min={structureLimits.wallLength[0]} max={structureLimits.wallLength[1]} onChange={value => editWall('length', value)} />
+            <NumberField label="Partition thickness" value={wall.thickness} min={structureLimits.thickness[0]} max={structureLimits.thickness[1]} onChange={value => editWall('thickness', value)} />
+            <NumberField label="Wall X position" value={Math.round(wall.x)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('x', value)} />
+            <NumberField label="Wall Z position" value={Math.round(wall.z)} min={structureLimits.partitionPosition[0]} max={structureLimits.partitionPosition[1]} onChange={value => editWall('z', value)} />
+            <NumberField label="Wall angle" value={wall.angle} unit="°" onChange={value => editWall('angle', value)} />
+          </div>
+          <button className="button secondary structure-remove" type="button" onClick={() => remove('partitions', wall.id)}><Trash2 size={14} /> Remove wall</button>
+        </>}
+      </section>
+    </fieldset>
     <section className="inspect-section">
       <h3>Pillars <button className="button secondary structure-add" type="button" onClick={addPillar}><Plus size={14} /> Add pillar</button></h3>
       {pillar && <>

@@ -362,6 +362,9 @@ tr:nth-child(even) td { background: #faf7f0; }
 .room-element-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
 .room-element-actions .button { min-height: 29px; font-size: 11px; padding-inline: 7px; gap: 5px; }
 .room-element-actions .icon-button { width: 29px; height: 29px; }
+.room-wall-fields { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.room-wall-lock { display: flex; align-items: start; gap: 5px; margin-top: 8px; }
+.room-wall-lock svg { flex: none; margin-top: 1px; }
 .wall-end-fields { margin-top: 10px; }
 .wall-end-fields .structure-hint { margin-top: 8px; }
 .drawing-app { height: 100dvh; min-height: 530px; display: grid; grid-template-rows: 68px minmax(0, 1fr); background: #f0ede4; }

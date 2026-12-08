@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adjacentPlacement, cabinetGaps, measuredGap, moveForGap } from '../src/cabinet-placement.js';
+import { adjacentPlacement, cabinetGaps, findFloorPlacement, measuredGap, moveForGap } from '../src/cabinet-placement.js';
 import { emptyProject, makeItem } from '../src/design.js';
+import { slabPoint } from '../src/granite-build.js';
 
 const base = changes => makeItem('full-double-door', changes);
 const dimensions = gaps => Object.fromEntries(gaps.map(gap => [gap.side, [measuredGap(gap.amount), gap.name]]));
@@ -70,4 +71,51 @@ test('vertical placement stacks cabinet bodies flush and rejects placements belo
   const project = { ...emptyProject('Stacked cabinets'), items: [item, target] };
   assert.deepEqual(dimensions(cabinetGaps({ ...item, ...above }, project)).below, [0, target.name]);
   assert.deepEqual(dimensions(cabinetGaps({ ...item, ...below }, project)).above, [0, target.name]);
+});
+
+test('new models sample different points while staying within the rotated floor', () => {
+  const project = emptyProject('Rotated floor');
+  const angle = 38;
+  project.room.structure = { floorAngle: angle, perimeter: { back: false, left: false, right: false, front: false } };
+  const item = makeItem('wall');
+  const placements = [0.05, 0.95].map(value => findFloorPlacement(item, project, () => value));
+  assert.notDeepEqual(...placements);
+  for (const { x, z } of placements) {
+    for (const signX of [-1, 1]) for (const signZ of [-1, 1]) {
+      const [u, v] = slabPoint(x + signX * item.width / 2, z + signZ * item.depth / 2, -angle);
+      assert.ok(Math.abs(u) <= project.room.width / 2);
+      assert.ok(Math.abs(v) <= project.room.depth / 2);
+    }
+  }
+});
+
+test('new cabinets skip occupied footprints even at different elevations', () => {
+  const project = emptyProject('Crowded kitchen');
+  const item = base({});
+  const fixed = base({ elevation: 1500 });
+  project.room.structure = {
+    partitions: [{ id: 'wall', x: 1250, z: 0, length: 850, thickness: 120, angle: 37 }],
+    pillars: [{ id: 'pillar', x: -1400, z: 0, width: 350, depth: 350 }],
+  };
+  project.items = [fixed];
+  const span = project.room.width - item.width;
+  const samples = [-1400, 1250, 0, -2000].flatMap(x => [0.5 + x / span, 0.5]);
+  const placed = findFloorPlacement(item, project, () => samples.shift());
+  assert.equal(placed?.x, -2000);
+  assert.ok(Math.abs(placed.z) < 10);
+  assert.equal(samples.length, 0);
+});
+
+test('placement finds narrow openings and includes a cabinet countertop overhang', () => {
+  const project = emptyProject('Narrow bay');
+  project.room = { ...project.room, width: 2200, depth: 2200 };
+  const panel = changes => makeItem('horizontal-plywood-filler', { depth: 2200, ...changes });
+  project.items = [panel({ x: -630, width: 940 }), panel({ x: 785, width: 630 })];
+  const item = base({ width: 600 });
+  const placed = findFloorPlacement(item, project, () => 0.25);
+  assert.ok(placed && placed.x >= 140 && placed.x <= 170);
+  const extended = makeItem('base', { countertop: { left: 25, right: 25 } });
+  assert.equal(findFloorPlacement(extended, project, () => 0.25), null);
+  project.items = [panel({ width: 2200 })];
+  assert.equal(findFloorPlacement(item, project, () => 0.4), null);
 });

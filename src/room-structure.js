@@ -5,6 +5,8 @@ export const perimeterWalls = {
   left: { name: 'Left wall', axis: 'x', side: -1 },
 };
 
+export const isWallKind = kind => kind === 'perimeter' || kind === 'partitions';
+
 export const roomDimensionLimits = {
   width: [2200, 12000],
   depth: [2200, 12000],
@@ -45,6 +47,21 @@ export function roomStructure(room) {
     ...room.structure,
     perimeter: { ...defaultPerimeter, ...room.structure?.perimeter },
   };
+}
+
+export function sameWallGeometry(previous, next) {
+  if (previous === next) return true;
+  if (previous.width !== next.width || previous.depth !== next.depth || previous.height !== next.height) return false;
+  if (previous.structure === next.structure) return true;
+  const first = roomStructure(previous), second = roomStructure(next);
+  if (first.wallThickness !== second.wallThickness || first.partitions.length !== second.partitions.length) return false;
+  for (const id of Object.keys(perimeterWalls)) {
+    if (first.perimeter[id] !== second.perimeter[id]) return false;
+    const before = perimeterRun(previous, id), after = perimeterRun(next, id);
+    if (['start', 'end', 'pivot', 'angle'].some(field => before[field] !== after[field])) return false;
+  }
+  return first.partitions.every((wall, index) => ['id', 'x', 'z', 'length', 'thickness', 'angle']
+    .every(field => wall[field] === second.partitions[index][field]));
 }
 
 export function beamOffsetLimit(room, beam) {

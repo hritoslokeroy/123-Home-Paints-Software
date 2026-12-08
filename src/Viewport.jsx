@@ -8,6 +8,7 @@ import { fittedGranite } from './granite-build';
 import { instantiateModel } from './model-library';
 import { modelDimensionLimits } from './model-dimensions';
 import { buildModel, buildRoom, disposeModel, prepareLaminateTextures } from './models';
+import { isWallKind } from './room-structure';
 import { addMeshEdges, addModelEdges } from './viewport-edges';
 import { bindCameraNavigation } from './viewport-camera-navigation';
 import { createGizmos } from './viewport-gizmos';
@@ -111,7 +112,7 @@ export async function createThumbnails(entries) {
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
   onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront, brushSample, onInteriorHover,
-  interiorDrag, ariaLabel = `${view} room design viewport`,
+  interiorDrag, wallsLocked = false, selectionHighlight = true, ariaLabel = `${view} room design viewport`,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
@@ -125,7 +126,7 @@ export const Viewport = forwardRef(function Viewport({
   const target = tool === 'place-adjacent' && placementTarget !== selected ? project.items.find(item => item.id === placementTarget) : null;
   const brush = tool === 'finish-brush' || tool === 'handle-brush';
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront, onInteriorHover, interiorDrag,
+    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront, onInteriorHover, interiorDrag, wallsLocked, selectionHighlight,
     onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); },
     onBrushHover: (event, surface) => {
       const preview = brushCursor.current;
@@ -304,11 +305,11 @@ export const Viewport = forwardRef(function Viewport({
       });
     }
     function layoutRoomSelection() {
-      const { tool, roomSelection, project: { room } } = props.current;
+      const { tool, roomSelection, wallsLocked, project: { room } } = props.current;
       const target = roomTarget();
       highlightRoom(target);
       for (const endpoint of wallEnds) endpoint.visible = false;
-      if (!target) return;
+      if (!target || (wallsLocked && isWallKind(roomSelection?.kind))) return;
       if (target.userData.wall) {
         const { axis, boundary, side, center: across, thickness } = target.userData.wall;
         const center = boundary + thickness * side / 2;
@@ -337,10 +338,11 @@ export const Viewport = forwardRef(function Viewport({
     }
     function layoutGizmos() {
       const { selectedModel, selectedItem, partCenter, camera } = g;
-      const { tool, roomSetup, roomSelection, project: { room } } = props.current;
-      const roomTargetForRotation = tool === 'rotate' && roomSelection && roomSelection.kind !== 'windows'
+      const { tool, roomSetup, roomSelection, wallsLocked, project: { room } } = props.current;
+      const canTransformRoom = roomSelection && !(wallsLocked && isWallKind(roomSelection.kind));
+      const roomTargetForRotation = tool === 'rotate' && canTransformRoom && roomSelection.kind !== 'windows'
         ? roomTarget(roomSelection.kind !== 'ceiling') : null;
-      const scaleTarget = tool === 'scale' ? roomScaleTarget(room, roomSelection, roomTarget())
+      const scaleTarget = tool === 'scale' ? (canTransformRoom ? roomScaleTarget(room, roomSelection, roomTarget()) : null)
         ?? (!roomSetup && selectedModel && g.modelDimensions && { target: selectedModel, dimensions: g.modelDimensions }) : null;
       g.rotatingRoom = roomTargetForRotation;
       g.scaleTarget = scaleTarget;
@@ -583,10 +585,10 @@ export const Viewport = forwardRef(function Viewport({
       updateWireframe();
     }
     function updateWireframe() {
-      const { view, wireframe, roomSetup, selected, partMode, selectedPart, tool } = props.current;
+      const { view, wireframe, roomSetup, selected, partMode, selectedPart, tool, selectionHighlight } = props.current;
       const showEdges = view === '3D' && wireframe && !roomSetup;
       for (const entry of itemModels.values()) {
-        const selectedObject = !roomSetup && entry.item.id === selected
+        const selectedObject = selectionHighlight && !roomSetup && entry.item.id === selected
           ? (partMode && (selectedPart || tool === 'interior') ? entry.model.getObjectByName(selectedPart) : entry.model) : null;
         if ((showEdges || selectedObject) && !entry.edges) entry.edges = addModelEdges(entry.model, edgeMaterial);
         for (const edge of entry.edges ?? []) {
@@ -660,7 +662,7 @@ export const Viewport = forwardRef(function Viewport({
   useEffect(() => graphics.current?.updateSelection(), [project.items, selected, partMode, selectedPart]);
   useEffect(() => graphics.current?.invalidate(), [roomSelection]);
   useEffect(() => graphics.current?.frame(), [view, project.id]);
-  useEffect(() => graphics.current?.updateWireframe(), [view, wireframe, roomSetup]);
+  useEffect(() => graphics.current?.updateWireframe(), [view, wireframe, roomSetup, selectionHighlight]);
   useEffect(() => { setPlacementTarget(null); }, [tool, selected, project.id]);
   useEffect(() => { setBrushSurface(null); }, [tool, project.id]);
   useEffect(() => graphics.current?.invalidate(), [gaps, target]);
@@ -668,7 +670,7 @@ export const Viewport = forwardRef(function Viewport({
     const g = graphics.current;
     g?.cancelInteraction();
     g?.updateSettings();
-  }, [tool, roomSetup]);
+  }, [tool, roomSetup, wallsLocked]);
 
   return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={ariaLabel}>
     {!error && (gaps.length > 0 || target) && <ViewportCabinetTools overlay={cabinetOverlay} gaps={gaps} target={target}

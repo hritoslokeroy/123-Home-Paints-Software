@@ -4,6 +4,7 @@
   background-size: 18px 18px;
 }
 .interior-perspective { position: absolute; inset: 0; }
+.interior-visibility { position: absolute; top: 12px; left: 12px; z-index: 2; }
 .interior-perspective canvas { cursor: grab; }
 .interior-perspective canvas:active { cursor: grabbing; }
 .interior-perspective .gap-value > span { font-weight: 550; }

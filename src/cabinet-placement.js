@@ -1,6 +1,8 @@
-import { MathUtils, Vector3 } from 'three';
-import { hasCabinetParts } from './cabinet-parts.js';
+import polygonClipping from 'polygon-clipping';
+import { MathUtils, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three';
+import { cabinetParts, hasCabinetParts, partOffset } from './cabinet-parts.js';
 import { catalogById } from './design.js';
+import { slabPoint } from './granite-build.js';
 import { beamFootprint, perimeterRun, perimeterWalls, roomDimensionLimits, roomStructure, structureLimits } from './room-structure.js';
 import { modelEuler } from './viewport-math.js';
 
@@ -73,6 +75,122 @@ function roomBoxes(room) {
     }
   }
   return blockers;
+}
+
+function boxCorners(center, half, directions = basis) {
+  return [-1, 1].flatMap(x => [-1, 1].flatMap(y => [-1, 1].map(z =>
+    [x, y, z].reduce((point, sign, index) => point.addScaledVector(directions[index], half[index] * sign), center.clone()))));
+}
+
+function modelFootprints(item, toPlan) {
+  const root = new Matrix4().makeRotationFromEuler(modelEuler(item)).setPosition(item.x, item.elevation, item.z);
+  const box = (size, center, transform) => boxCorners(new Vector3(...center), size.map(length => length / 2))
+    .map(point => point.applyMatrix4(transform));
+  if (item.slabRuns?.length) return item.slabRuns.map(run => {
+    const transform = new Matrix4().makeRotationY(MathUtils.degToRad(run.angle)).setPosition(run.x, 0, run.z).premultiply(root);
+    return convexHull(box([run.width, item.height, run.depth], [0, item.height / 2, 0], transform).map(toPlan));
+  });
+
+  const points = box([item.width, item.height, item.depth], [0, item.height / 2, 0], root);
+  const transforms = new Map();
+  for (const part of cabinetParts(item, catalogById[item.type])) {
+    const edit = part.parametric ? undefined : item.partEdits?.[part.id];
+    const { x, y, z } = edit ? partOffset(item, part.id) : { x: 0, y: 0, z: 0 };
+    const transform = new Matrix4().makeRotationFromEuler(modelEuler({ ...edit, rotation: (part.yaw ?? 0) + (edit?.rotation ?? 0) }))
+      .setPosition(part.position[0] + x, part.position[1] + y, part.position[2] + z)
+      .premultiply(transforms.get(part.parent) ?? root);
+    transforms.set(part.id, transform);
+    if (part.size) points.push(...box(part.size, [part.center ?? 0, 0, part.centerZ ?? 0], transform));
+  }
+  return [convexHull(points.map(toPlan))];
+}
+
+function cross(from, to, point) {
+  return (to[0] - from[0]) * (point[1] - from[1]) - (to[1] - from[1]) * (point[0] - from[0]);
+}
+
+function convexHull(points) {
+  const sorted = points.sort(([x, z], [otherX, otherZ]) => x - otherX || z - otherZ);
+  const chain = ordered => {
+    const edge = [];
+    for (const point of ordered) {
+      while (edge.length > 1 && cross(edge.at(-2), edge.at(-1), point) <= epsilon) edge.pop();
+      edge.push(point);
+    }
+    return edge.slice(0, -1);
+  };
+  return [...chain(sorted), ...chain(sorted.reverse())];
+}
+
+function randomPointInPolygons(polygons, random) {
+  const triangles = [];
+  let area = 0;
+  for (const [outline, ...holes] of polygons) {
+    const vertices = ring => ring.slice(0, -1).map(([x, z]) => new Vector2(x, z));
+    const outer = vertices(outline), inner = holes.map(vertices);
+    const points = [outer, ...inner].flat();
+    for (const face of ShapeUtils.triangulateShape(outer, inner)) {
+      const triangle = face.map(index => points[index].toArray());
+      area += Math.abs(cross(...triangle)) / 2;
+      triangles.push({ limit: area, triangle });
+    }
+  }
+  if (!area) return null;
+  const threshold = random() * area;
+  const { triangle: [a, b, c] } = triangles.find(entry => entry.limit > threshold) ?? triangles.at(-1);
+  const weight = Math.sqrt(random()), mix = random();
+  return a.map((value, index) => (1 - weight) * value + weight * ((1 - mix) * b[index] + mix * c[index]));
+}
+
+export function findFloorPlacement(item, { room, items }, random = Math.random) {
+  const floorAngle = roomStructure(room).floorAngle ?? 0;
+  const toPlan = ({ x, z }) => slabPoint(x, z, -floorAngle);
+  const source = modelFootprints({ ...item, x: 0, z: 0 }, toPlan);
+  const allPoints = source.flat();
+  const limits = [room.width, room.depth].map((size, index) => {
+    const coordinates = allPoints.map(point => point[index]);
+    return [-size / 2 - Math.min(...coordinates), size / 2 - Math.max(...coordinates)];
+  });
+  if (limits.some(([low, high]) => high < low - epsilon)) return null;
+
+  const body = cabinetBox(item);
+  const structures = roomBoxes(room).filter(box => box.name !== 'Floor' && box.name !== 'Ceiling'
+    && body.center.y + body.extents[1] > box.center.y - box.extents[1] + epsilon
+    && body.center.y - body.extents[1] < box.center.y + box.extents[1] - epsilon);
+  const footprints = [
+    ...items.flatMap(other => modelFootprints(other, toPlan)),
+    ...structures.map(box => convexHull(boxCorners(box.center, box.half, box.axes).map(toPlan))),
+  ];
+  // Each hull describes the model centers that would make two footprints overlap.
+  const blocked = footprints.flatMap(outline => source.map(shape => convexHull(outline.flatMap(([x, z]) =>
+    shape.map(([u, v]) => [x - u, z - v])))));
+  const positionLimit = item.slabRuns ? [-48000, 48000] : structureLimits.position;
+  const usable = point => {
+    const world = slabPoint(...point, floorAngle);
+    for (const [x, z] of [world.map(Math.round), world]) {
+      if (!inRange(x, positionLimit) || !inRange(z, positionLimit)) continue;
+      const center = toPlan({ x, z });
+      if (center.some((value, index) => {
+        const [low, high] = limits[index];
+        return value < low - epsilon || value > high + epsilon;
+      })) continue;
+      if (!blocked.some(ring => ring.every((vertex, index) => cross(vertex, ring[(index + 1) % ring.length], center) > epsilon))) return { x, z };
+    }
+    return null;
+  };
+
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const result = usable(limits.map(([low, high]) => MathUtils.lerp(low, high, random())));
+    if (result) return result;
+  }
+
+  // Sample the remaining area directly when the room has only small openings.
+  const rectangle = ([[left, right], [back, front]]) => [[left, back], [right, back], [right, front], [left, front], [left, back]];
+  const bounds = rectangle([positionLimit, positionLimit]).map(([x, z]) => toPlan({ x, z }));
+  const allowed = polygonClipping.intersection([rectangle(limits)], [bounds]);
+  const free = blocked.length ? polygonClipping.difference(allowed, ...blocked.map(ring => [[...ring, ring[0]]])) : allowed;
+  const point = randomPointInPolygons(free, random);
+  return point && usable(point);
 }
 
 function contactPlanes(source, obstacle) {
