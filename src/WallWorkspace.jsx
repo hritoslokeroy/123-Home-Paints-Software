@@ -48,7 +48,7 @@ function WallElevation({ room, wall, finish, opening }) {
   </svg>;
 }
 
-export function WallWorkspace({ project, selection, backLabel, onBack, onApply }) {
+export function WallWorkspace({ project, selection, saveControls, backLabel, onBack, onApply }) {
   const { room, staged } = project;
   const structure = roomStructure(room);
   const walls = Object.fromEntries([
@@ -73,7 +73,7 @@ export function WallWorkspace({ project, selection, backLabel, onBack, onApply }
     revise({ layout, ...(choice.width && { tileWidth: choice.width * 1000, tileHeight: choice.height * 1000 }) });
   }
 
-  return <DrawingWorkspace title="Wall editor" subtitle="2D elevation" project={project.name} backLabel={backLabel} onBack={onBack}
+  return <DrawingWorkspace title="Wall editor" subtitle="2D elevation" project={project.name} backLabel={backLabel} onBack={onBack} saveControls={saveControls}
     action={<button className="button primary" type="button" disabled={!wall} onClick={() => onApply(wallId, finish)}><Check size={17} /> Apply to wall</button>}
     drawing={wall ? <WallElevation room={room} wall={wall} finish={finish} opening={opening} /> : <p className="drawing-empty">Add or enable a wall in Room Setup.</p>}
     drawingFooter={wall && <><span><PanelsTopLeft size={15} /> {wall.name}</span><span>{tiled ? `${wallTileTextures[finish.texture].name} · ${finish.depth} mm tile depth` : 'No tiles'}</span></>}>

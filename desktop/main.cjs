@@ -1,8 +1,8 @@
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
 const { existsSync } = require('node:fs');
-const { mkdir, open, readFile, rename, unlink, writeFile } = require('node:fs/promises');
+const { mkdir, open, readFile, writeFile } = require('node:fs/promises');
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } = require('electron');
+const recovery = require('./project-recovery.cjs');
 
 const appUrl = 'visualizer://local/';
 const appId = 'com.123homepaints.visualizer';
@@ -136,18 +136,22 @@ function registerFileDialogs() {
       filters: [filter],
     });
     if (result.canceled || !result.filePath) return false;
-    const temporary = path.join(path.dirname(result.filePath), '.visualizer-' + randomUUID() + '.tmp');
-    const file = await open(temporary, 'wx');
-    try {
-      try { await file.writeFile(bytes); }
-      finally { await file.close(); }
-      await rename(temporary, result.filePath);
-    } catch (error) {
-      await unlink(temporary).catch(() => {});
-      throw error;
-    }
+    await recovery.replaceLocalFile(result.filePath, bytes);
     return true;
   });
+}
+
+function registerRecoveryFiles() {
+  const directory = path.join(app.getPath('userData'), 'Recovery');
+  for (const [channel, operation] of [
+    ['write', recovery.writeRecoveryFile], ['list', recovery.listRecoveryFiles],
+    ['read', recovery.readRecoveryFile], ['delete', recovery.deleteRecoveryFiles],
+  ]) {
+    ipcMain.handle('visualizer:recovery-' + channel, (event, ...args) => {
+      trustedWindow(event);
+      return operation(directory, ...args);
+    });
+  }
 }
 
 function createWindow() {
@@ -196,6 +200,7 @@ if (!app.requestSingleInstanceLock()) {
     runtime.setPermissionRequestHandler((_contents, _permission, complete) => complete(false));
     runtime.setPermissionCheckHandler(() => false);
     registerFileDialogs();
+    registerRecoveryFiles();
     ipcMain.handle('visualizer:software-graphics', async event => {
       trustedWindow(event);
       if (softwareGraphics) return;

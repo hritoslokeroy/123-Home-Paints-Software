@@ -156,7 +156,7 @@ function CabinetElevation({ item, layout, selected, onSelect, onGap }) {
   </svg>;
 }
 
-export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPartId, initialPoint, onUndo, onRedo, canUndo, canRedo }) {
+export function CabinetInteriorEditor({ item, snap, saveControls, onUpdate, onBack, initialPartId, initialPoint, onUndo, onRedo, canUndo, canRedo }) {
   const template = catalogById[item.type];
   const layout = useMemo(() => cabinetInteriorLayout(item, template), [item, template]);
   const [selection, setSelection] = useState(() => initialSelection(layout, initialPartId, initialPoint));
@@ -196,7 +196,7 @@ export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPar
   }
 
   const view = perspective ? '3D perspective' : 'Front elevation';
-  return <DrawingWorkspace title="Cabinet Internal Editor" subtitle={view} project={item.name} backLabel="Back to kitchen" onBack={onBack}
+  return <DrawingWorkspace title="Cabinet Internal Editor" subtitle={view} project={item.name} backLabel="Back to kitchen" onBack={onBack} saveControls={saveControls}
     action={<>
       <div className="view-modes interior-views" role="group" aria-label="Interior view">
         <button type="button" className={!perspective ? 'active' : ''} aria-pressed={!perspective} onClick={() => setPerspective(false)}>

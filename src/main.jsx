@@ -23,6 +23,7 @@ import { copyCabinetForEditing, instantiateModel, isCabinetTemplate, libraryMode
 import { ModelLibrary } from './ModelLibrary';
 import { ModelSettings } from './ModelSettings';
 import { Projects } from './Projects';
+import { ProjectSaveControls, RecoverFiles, RecoverFilesButton } from './ProjectSaveControls';
 import { RoomStructureControls } from './RoomStructureControls';
 import { RoomWindowControls } from './RoomWindowControls';
 import { UniversalParameters } from './UniversalParameters';
@@ -33,6 +34,7 @@ import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
 import { renderPresets, resolutions } from './render/settings';
 import { deleteProjectRenders, deleteRender, loadRenders, storeRender } from './render-storage';
+import { deleteRecoveryFiles, recoveryInterval, storeRecoveryFile } from './recovery-storage';
 import {
   countertopSettings, defaultWallColor, floorMaterials, graniteMaterials, wallTileLayouts, wallTileSettings, wallTileTextures,
 } from './surface-options';
@@ -42,6 +44,7 @@ import './style.css';
 
 const PaintingStudio = lazy(() => import('./painting/PaintingStudio.jsx'));
 const storageKey = '123-home-visualizer:projects:v1';
+const autoSaveKey = '123-home-visualizer:autosave';
 const desktop = window.visualizerDesktop;
 const storageUnavailable = desktop ? 'Local project storage is unavailable.' : 'Browser storage is unavailable.';
 const outputTypes = {
@@ -59,6 +62,7 @@ const cabinetToolKeys = { o: 'place-adjacent', k: 'finish-brush', j: 'handle-bru
 const designTools = [selectTool, ['move', Move, 'Move (M)'], rotateTool, scaleTool, ...navigationTools,
   ['place-adjacent', ArrowLeftRight, 'Place beside cabinet (O)'], ['finish-brush', Paintbrush, 'Copy front finish (K)'], ['handle-brush', GripHorizontal, 'Copy handle (J)']];
 const noGaps = [];
+const noHistory = { past: [], future: [] };
 const wallsLockedMessage = 'Wall geometry is locked here. Open Room setup to edit walls.';
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
@@ -70,6 +74,13 @@ function loadProjects() {
   const initial = sampleProject();
   return { active: initial.id, projects: [initial] };
 }
+
+function loadAutoSave() {
+  try { return localStorage.getItem(autoSaveKey) !== 'off'; }
+  catch { return true; }
+}
+
+const activeProject = library => library.projects.find(entry => entry.id === library.active) ?? library.projects[0];
 
 function download(url, filename) {
   const anchor = document.createElement('a');
@@ -225,10 +236,15 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
 function App() {
   const [library, setLibrary] = useState(loadProjects);
   const libraryRef = useRef(library);
-  libraryRef.current = library;
-  const project = library.projects.find(entry => entry.id === library.active) ?? library.projects[0];
+  const [savedLibrary, setSavedLibrary] = useState(library);
+  const savedLibraryRef = useRef(savedLibrary);
+  const project = activeProject(library);
   const projectRef = useRef(project);
-  projectRef.current = project;
+  const [autoSave, setAutoSave] = useState(loadAutoSave);
+  const autoSaveRef = useRef(autoSave);
+  const recoveryTimers = useRef(new Map());
+  const [recoveryTarget, setRecoveryTarget] = useState(undefined);
+  const [recoveryRevision, setRecoveryRevision] = useState(0);
   const [selected, setSelected] = useState(() => project?.items.find(item => item.type === 'island')?.id ?? null);
   const [partEdit, setPartEdit] = useState(null);
   const [roomSelection, setRoomSelection] = useState(null);
@@ -247,8 +263,7 @@ function App() {
   const interiorTimer = useRef(null);
   const [wallReturn, setWallReturn] = useState('Room');
   const [paintingOpen, setPaintingOpen] = useState(null);
-  const [dirty, setDirty] = useState(false);
-  const [history, setHistory] = useState({ past: [], future: [] });
+  const histories = useRef(new Map());
   const [dialog, setDialog] = useState(null);
   const [projectDeletion, setProjectDeletion] = useState(null);
   const [name, setName] = useState('');
@@ -274,6 +289,9 @@ function App() {
   const projectFileInput = useRef(null);
   const noticeTimer = useRef(null);
   const projectsPage = section === 'Projects';
+  const history = histories.current.get(project?.id) ?? noHistory;
+  const savedProjects = useMemo(() => new Map(savedLibrary.projects.map(entry => [entry.id, entry])), [savedLibrary.projects]);
+  const dirty = savedProjects.get(project?.id) !== project;
   const roomSetup = section === 'Room';
   const drawingOpen = section === 'Wall' || section === 'Build' || section === 'Interior';
   const kitchen = !projectsPage && !roomSetup;
@@ -334,9 +352,10 @@ function App() {
 
   useEffect(() => {
     try {
-      if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify(library));
+      if (autoSaveRef.current && !localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify(library));
     } catch { /* The current project is still available in memory. */ }
     function saveOnClose() {
+      if (!autoSaveRef.current) return;
       try { localStorage.setItem(storageKey, JSON.stringify(libraryRef.current)); }
       catch { /* Explicit and automatic saves report storage failures. */ }
     }
@@ -348,7 +367,12 @@ function App() {
         return [...existing, ...images.filter(image => projectIds.has(image.project) && !existing.some(entry => entry.id === image.id))];
       });
     }).catch(() => {});
-    return () => { active = false; window.removeEventListener('pagehide', saveOnClose); };
+    return () => {
+      active = false;
+      window.removeEventListener('pagehide', saveOnClose);
+      for (const pending of recoveryTimers.current.values()) clearInterval(pending.timer);
+      recoveryTimers.current.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -356,13 +380,16 @@ function App() {
   }, [cutFilter, items]);
 
   useEffect(() => {
-    if (!dirty) return;
+    const changed = library.active !== savedLibrary.active || library.projects.length !== savedProjects.size
+      || library.projects.some(entry => savedProjects.get(entry.id) !== entry);
+    if (!autoSave || !changed) return;
     const timeout = setTimeout(() => {
-      try { localStorage.setItem(storageKey, JSON.stringify(library)); setDirty(false); }
+      if (!autoSaveRef.current) return;
+      try { persistProjects(libraryRef.current); }
       catch { notify(storageUnavailable); }
     }, 850);
     return () => clearTimeout(timeout);
-  }, [library, dirty]);
+  }, [library, savedLibrary.active, savedProjects, autoSave]);
 
   function notify(message) {
     clearTimeout(noticeTimer.current);
@@ -405,18 +432,69 @@ function App() {
     return true;
   }
 
+  function updateLibrary(next) {
+    libraryRef.current = next;
+    projectRef.current = activeProject(next);
+    setLibrary(next);
+  }
+
+  function persistProjects(next) {
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    savedLibraryRef.current = next;
+    setSavedLibrary(next);
+  }
+
+  function persistProject(entry, makeActive = false) {
+    const saved = savedLibraryRef.current;
+    const projects = saved.projects.some(project => project.id === entry.id)
+      ? saved.projects.map(project => project.id === entry.id ? entry : project)
+      : [...saved.projects, entry];
+    persistProjects({ active: makeActive ? entry.id : saved.active, projects });
+  }
+
+  function toggleAutoSave() {
+    const enabled = !autoSaveRef.current;
+    autoSaveRef.current = enabled;
+    setAutoSave(enabled);
+    try { localStorage.setItem(autoSaveKey, enabled ? 'on' : 'off'); }
+    catch { notify('AutoSave changed for this session. The preference could not be saved.'); }
+  }
+
+  function startRecovery(projectId) {
+    if (recoveryTimers.current.has(projectId)) return;
+    const slot = { written: null, pending: null };
+    slot.timer = setInterval(() => {
+      const { active, projects } = libraryRef.current;
+      const current = projects.find(entry => entry.id === projectId);
+      if (!current || slot.pending || (active !== projectId && current === slot.written)) return;
+      slot.pending = storeRecoveryFile(current).then(() => {
+        slot.written = current;
+        setRecoveryRevision(value => value + 1);
+      }).catch(() => notify('The recovery file could not be saved.')).finally(() => { slot.pending = null; });
+    }, recoveryInterval);
+    recoveryTimers.current.set(projectId, slot);
+  }
+
+  async function removeProjectRecovery(projectId) {
+    const slot = recoveryTimers.current.get(projectId);
+    if (slot) {
+      clearInterval(slot.timer);
+      recoveryTimers.current.delete(projectId);
+      await slot.pending;
+    }
+    await deleteRecoveryFiles(projectId);
+    setRecoveryRevision(value => value + 1);
+  }
+
   function duplicateProject(project) {
     const current = libraryRef.current;
     const copy = copyProject(project, current.projects);
-    const next = { ...current, projects: [...current.projects, copy] };
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    try { persistProject(copy); }
     catch {
       notify(storageUnavailable);
       return null;
     }
-    libraryRef.current = next;
-    setLibrary(next);
-    setDirty(false);
+    updateLibrary({ ...current, projects: [...current.projects, copy] });
     notify(`Created ${copy.name}.`);
     return copy;
   }
@@ -424,37 +502,41 @@ function App() {
   function deleteProject() {
     const { id, name } = projectDeletion;
     const current = libraryRef.current;
-    const projects = current.projects.filter(entry => entry.id !== id);
-    const deletingActive = current.active === id;
-    const next = { active: deletingActive ? projects[0]?.id ?? null : current.active, projects };
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    const withoutProject = library => {
+      const projects = library.projects.filter(entry => entry.id !== id);
+      return { active: library.active === id ? projects[0]?.id ?? null : library.active, projects };
+    };
+    try { persistProjects(withoutProject(savedLibraryRef.current)); }
     catch {
       setProjectDeletion({ id, name, error: storageUnavailable });
       return;
     }
-    libraryRef.current = next;
-    setLibrary(next);
-    setDirty(false);
+    updateLibrary(withoutProject(current));
+    histories.current.delete(id);
     setProjectDeletion(null);
     setRenders(entries => entries.filter(image => image.project !== id));
-    if (deletingActive) {
-      setHistory({ past: [], future: [] });
-      setShownRender(null);
-    }
+    if (current.active === id) setShownRender(null);
     notify(`Deleted ${name}.`);
     deleteProjectRenders(id).catch(() => notify('Project deleted. Its saved renders could not be removed.'));
+    removeProjectRecovery(id).catch(() => notify('Project deleted. Its recovery files could not be removed.'));
   }
 
-  function updateProject(next, track = true) {
+  function replaceWorkingProject(next) {
+    const current = libraryRef.current;
+    updateLibrary({ ...current, projects: current.projects.map(entry => entry.id === next.id ? next : entry) });
+  }
+
+  function updateProject(next) {
     const current = projectRef.current;
     if (!roomSetup && !sameWallGeometry(current.room, next.room)) {
       notify(wallsLockedMessage);
       return false;
     }
-    if (track) setHistory(state => ({ past: [...state.past.slice(-39), current], future: [] }));
-    projectRef.current = next;
-    setLibrary(state => ({ ...state, projects: state.projects.map(entry => entry.id === next.id ? next : entry) }));
-    setDirty(true);
+    const stack = histories.current.get(current.id) ?? { past: [], future: [] };
+    stack.past.push(current);
+    stack.future.length = 0;
+    histories.current.set(current.id, stack);
+    replaceWorkingProject(next);
     return true;
   }
 
@@ -466,24 +548,29 @@ function App() {
     notify('Universal parameters applied.');
   }
 
-  function undo() {
-    if (!history.past.length) return;
+  function moveInHistory(from, to) {
     const current = projectRef.current;
-    if (!updateProject(history.past.at(-1), false)) return;
-    setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
+    const stack = histories.current.get(current?.id);
+    const next = stack?.[from].at(-1);
+    if (!next) return;
+    viewport.current?.cancelInteraction();
+    if (!roomSetup && !sameWallGeometry(current.room, next.room)) {
+      setRoomSelection(null);
+      showRoomSetup();
+    }
+    stack[from].pop();
+    stack[to].push(current);
+    replaceWorkingProject(next);
   }
 
-  function redo() {
-    if (!history.future.length) return;
-    const current = projectRef.current;
-    if (!updateProject(history.future[0], false)) return;
-    setHistory({ past: [...history.past, current], future: history.future.slice(1) });
-  }
+  const undo = () => moveInHistory('past', 'future');
+  const redo = () => moveInHistory('future', 'past');
 
   function save() {
+    const current = projectRef.current;
+    if (!current) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(library));
-      setDirty(false);
+      persistProject(current, true);
       notify(desktop ? 'Project saved on this computer.' : 'Project saved to this browser.');
     } catch {
       notify(storageUnavailable);
@@ -846,8 +933,9 @@ function App() {
   }
 
   function openProject(entry, create = false) {
-    setLibrary(state => ({ active: entry.id, projects: create ? [...state.projects, entry] : state.projects }));
-    setHistory({ past: [], future: [] });
+    const current = libraryRef.current;
+    updateLibrary({ active: entry.id, projects: create ? [...current.projects, entry] : current.projects });
+    startRecovery(entry.id);
     setSelected(entry.items.find(entry => entry.type === 'island')?.id ?? null);
     setPartEdit(null);
     setRoomSelection(null);
@@ -857,7 +945,6 @@ function App() {
     setCutFilter('all');
     setSection('Room');
     setDialog(null);
-    setDirty(true);
   }
 
   function showRoomSetup() {
@@ -959,10 +1046,16 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event) {
-      if (paintingOpen || maker || projectsPage || drawingOpen || dialog || event.isComposing || event.target.closest?.('dialog, input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      if (paintingOpen || maker || projectsPage || dialog || recoveryTarget !== undefined || event.isComposing || event.target.closest?.('dialog')) return;
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
-      if (command && key === 's') { event.preventDefault(); save(); return; }
+      if (command && key === 's') {
+        event.preventDefault();
+        if (event.target.matches?.('input[type="number"]')) event.target.blur();
+        save();
+        return;
+      }
+      if ((drawingOpen && section !== 'Interior') || event.target.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])')) return;
       if (command && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if (command && key === 'y') { event.preventDefault(); redo(); return; }
       if ((!roomSetup && section !== 'Design') || event.altKey) return;
@@ -1020,15 +1113,13 @@ function App() {
     onSnapChange={setSnap} wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
     onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
 
-  if (section === 'Interior' && item && item.id === interiorEditor?.id) return <CabinetInteriorEditor key={item.id} item={cabinetBelowSlab(item, slab)} snap={snap}
-    initialPoint={interiorEditor.point} initialPartId={interiorEditor.partId}
-    onBack={() => { setInteriorEditor(null); setSection('Design'); }} onUpdate={changes => updateItem(item.id, changes)}
-    onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} />;
-
+  const saveControls = <ProjectSaveControls dirty={dirty} autoSave={autoSave} onSave={save} onToggle={toggleAutoSave}
+    onRecover={() => setRecoveryTarget(project.id)} />;
   const paintingButton = <button type="button" className="button secondary paint-entry" aria-label="Painting" onClick={() => setPaintingOpen(true)}>
     <Paintbrush size={16} /><span>Painting</span>
   </button>;
-  const wallEditorButton = <button type="button" className="button secondary" onClick={openWallEditor}><PanelsTopLeft size={15} /> Wall editor</button>;
+  const wallEditorButton = <button type="button" className="button secondary wall-editor-button" aria-label="Wall editor"
+    onClick={openWallEditor}><PanelsTopLeft size={15} /><span>Wall editor</span></button>;
   const openBuild = () => setSection('Build');
   const brushName = tool === 'finish-brush' ? finishById[brushSample]?.name : upperHandleOptions[brushSample]?.name;
   const cabinetHint = tool === 'place-adjacent' ? 'Point to another cabinet and choose a side.'
@@ -1038,14 +1129,21 @@ function App() {
 
   return <>
   {!paintingOpen && section === 'Wall' && <WallWorkspace project={project} selection={roomSelection}
-    backLabel={wallReturn === 'Room' ? 'Back to room setup' : 'Back to kitchen'} onBack={() => setSection(wallReturn)} onApply={applyWallFinish} />}
-  {!paintingOpen && section === 'Build' && <GraniteWorkspace project={project} item={item} snap={snap} onBack={() => setSection('Design')} onGenerate={generateGranite} />}
+    saveControls={saveControls} backLabel={wallReturn === 'Room' ? 'Back to room setup' : 'Back to kitchen'}
+    onBack={() => setSection(wallReturn)} onApply={applyWallFinish} />}
+  {!paintingOpen && section === 'Build' && <GraniteWorkspace project={project} item={item} snap={snap}
+    saveControls={saveControls} onBack={() => setSection('Design')} onGenerate={generateGranite} />}
+  {!paintingOpen && section === 'Interior' && item && item.id === interiorEditor?.id && <CabinetInteriorEditor key={item.id}
+    item={cabinetBelowSlab(item, slab)} snap={snap} saveControls={saveControls}
+    initialPoint={interiorEditor.point} initialPartId={interiorEditor.partId}
+    onBack={() => { setInteriorEditor(null); setSection('Design'); }} onUpdate={changes => updateItem(item.id, changes)}
+    onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} />}
   {!paintingOpen && !drawingOpen && <div className={`app${projectsPage ? ' projects-app' : roomSetup ? ' room-app' : section === 'Design' ? ' design-app' : ''}`}>
     <header className="topbar">
       <button className="brand" onClick={() => setSection('Projects')} title="My projects">
         <span className="brand-symbol"><Box size={22} strokeWidth={1.75} /></span><span><strong>123 Home</strong><small>VISUALIZER</small></span>
       </button>
-      {projectsPage && paintingButton}
+      {projectsPage && <div className="header-actions">{paintingButton}<RecoverFilesButton onClick={() => setRecoveryTarget(null)} /></div>}
       {!projectsPage && <>
         <div className="project-crumb">
           <button className="project-folder" aria-label="My projects" title="My projects" onClick={() => setSection('Projects')}><Folder size={16} /></button>
@@ -1055,17 +1153,18 @@ function App() {
         </div>
         <div className="header-actions">
           <div className="history-buttons"><IconButton icon={Undo2} label="Undo" disabled={!history.past.length} onClick={undo} /><IconButton icon={Redo2} label="Redo" disabled={!history.future.length} onClick={redo} /></div>
-          <button className="button save-button" onClick={save}><Check size={16} />{dirty ? 'Save project' : 'Saved'}</button>
           {paintingButton}
-          {section === 'Design' && <button type="button" className="button secondary make-cabinet-button" onClick={makeCabinet}><Plus size={17} /> Make a Cabinet</button>}
+          {section === 'Design' && <button type="button" className="button secondary make-cabinet-button" aria-label="Make a Cabinet"
+            onClick={makeCabinet}><Plus size={17} /><span>Make a Cabinet</span></button>}
           {roomSetup && wallEditorButton}
           {roomSetup
             ? <button className="button primary kitchen-entry" onClick={enterKitchen}><Box size={17} /> Kitchen &amp; Furniture <ChevronRight size={16} /></button>
             : <button className="button primary" onClick={openRenderDialog}><Camera size={17} /> Render</button>}
         </div>
+        {saveControls}
       </>}
     </header>
-    {projectsPage ? <Projects projects={library.projects} open={openProject} create={() => showProjectForm(true)} duplicate={duplicateProject} importFile={openProjectFile}
+    {projectsPage ? <Projects projects={library.projects} savedProjects={savedProjects} open={openProject} create={() => showProjectForm(true)} duplicate={duplicateProject} importFile={openProjectFile}
       confirmDelete={entry => setProjectDeletion({ id: entry.id, name: entry.name })}
       exportFile={entry => saveOutput('project', `${fileSlug(entry.name)}-project`, serializeProject(entry))} /> : <>
     {kitchen && <nav className="workspace-nav" aria-label="Workspace">
@@ -1160,10 +1259,9 @@ function App() {
     </footer>
     </>}
     {!desktop && <input type="file" accept=".123hv" ref={projectFileInput} onChange={readProjectFile} hidden />}
-    {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
     {projectDeletion && <Modal title="Delete project" onClose={() => setProjectDeletion(null)}>
       <div className="modal-form">
-        <p>Permanently delete <strong>{projectDeletion.name}</strong> and its saved renders?</p>
+        <p>Permanently delete <strong>{projectDeletion.name}</strong>, its saved renders, and its recovery files?</p>
         {projectDeletion.error && <p className="render-error" role="alert">{projectDeletion.error}</p>}
         <div className="modal-actions">
           <button type="button" className="button secondary" autoFocus onClick={() => setProjectDeletion(null)}>Cancel</button>
@@ -1214,6 +1312,15 @@ function App() {
       <p className="modal-hint">Hold the camera keys to move in 3D. Left-drag to orbit, right-drag to pan, and scroll to zoom. In Move or Rotate mode, drag the selected element or a handle to edit it.</p>
     </Modal>}
   </div>}
+  {notice && <div className="toast" role="status"><Check size={16} /> {notice}</div>}
+  {recoveryTarget !== undefined && <RecoverFiles projectId={recoveryTarget} revision={recoveryRevision} onClose={() => setRecoveryTarget(undefined)}
+    onOpen={content => {
+      const entry = parseProjectFile(content);
+      openProject(copyProject(entry, libraryRef.current.projects), true);
+      setRecoveryTarget(undefined);
+      notify('Recovery file opened as a project copy.');
+    }}
+    onExport={(file, content) => saveOutput('project', `${fileSlug(file.name)}-recovery-${file.savedAt}`, content)} />}
   {paintingOpen !== null && <div hidden={!paintingOpen}>
     <Suspense fallback={<div className="paint-loading" role="status">Opening Painting…</div>}>
       <PaintingStudio backLabel={projectsPage ? 'My projects' : 'Back to project'} onBack={() => setPaintingOpen(false)} />

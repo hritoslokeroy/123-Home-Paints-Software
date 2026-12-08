@@ -116,7 +116,7 @@ function GranitePlan({ plan, room, walls, models, runs, levels, selected, materi
   </>;
 }
 
-export function GraniteWorkspace({ project, item, snap, onBack, onGenerate }) {
+export function GraniteWorkspace({ project, item, snap, saveControls, onBack, onGenerate }) {
   const { room, items } = project;
   const granite = item?.type === builtGraniteType ? item : items.find(model => model.type === builtGraniteType);
   const [runs, setRuns] = useState(() => draftRuns(granite ? savedGraniteRuns(items) : detectGraniteRuns(items, catalogById)));
@@ -172,7 +172,7 @@ export function GraniteWorkspace({ project, item, snap, onBack, onGenerate }) {
     }
   }
 
-  return <DrawingWorkspace title="Build granite" subtitle="2D top view" project={project.name} backLabel="Back to kitchen" onBack={onBack}
+  return <DrawingWorkspace title="Build granite" subtitle="2D top view" project={project.name} backLabel="Back to kitchen" onBack={onBack} saveControls={saveControls}
     action={<button className="button primary" type="button" disabled={!pieceCount || Boolean(problem)} onClick={generate}><Layers2 size={17} /> Generate</button>}
     drawing={<GranitePlan plan={plan} room={room} walls={walls} models={models} runs={runs} levels={shape.levels} selected={selected} material={material}
       snap={snap} onSelect={setSelected} onChange={changeRun} onFit={() => setPlan(fitPlan(room, walls, models, runs))} />}

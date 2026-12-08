@@ -96,7 +96,7 @@ function ProjectPlan({ project }) {
   return <canvas ref={canvas} width={322} height={178} className="project-plan" aria-hidden="true" />;
 }
 
-export function Projects({ projects, open, create, duplicate, confirmDelete, importFile, exportFile }) {
+export function Projects({ projects, savedProjects, open, create, duplicate, confirmDelete, importFile, exportFile }) {
   const [query, setQuery] = useState('');
   const filter = query.trim().toLocaleLowerCase();
   const matches = project => [project.name, project.clientName].some(value => value?.toLocaleLowerCase().includes(filter));
@@ -115,7 +115,7 @@ export function Projects({ projects, open, create, duplicate, confirmDelete, imp
           onChange={event => setQuery(event.target.value)} placeholder="Search by project or client" /></label>
         <span aria-live="polite">{visible.length} {visible.length === 1 ? 'project' : 'projects'}</span>
       </div>
-      {visible.length ? <section className="projects-grid" aria-label="Saved projects">
+      {visible.length ? <section className="projects-grid" aria-label="Projects">
         {visible.map(project => <article className="project-card" key={project.id}>
           <button className="project-card-open" type="button" aria-label={`Open ${project.name}`} onClick={() => open(project)}>
             <ProjectPlan project={project} />
@@ -126,7 +126,7 @@ export function Projects({ projects, open, create, duplicate, confirmDelete, imp
             <ArrowUpRight size={17} className="project-card-arrow" />
           </button>
           <div className="project-card-footer">
-            <span>{(project.room.width * project.room.depth / 1e6).toFixed(1)} m²</span>
+            <span>{savedProjects.get(project.id) !== project ? 'Unsaved' : `${(project.room.width * project.room.depth / 1e6).toFixed(1)} m²`}</span>
             <div className="project-card-actions">
               <button type="button" className="button secondary project-duplicate" title="Duplicate project" aria-label={`Duplicate ${project.name}`} onClick={() => {
                 const copy = duplicate(project);
