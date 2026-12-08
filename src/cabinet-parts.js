@@ -1,11 +1,10 @@
-import {
-  countertopMaterials, countertopOverhangLimit, maxCountertopThickness, minCountertopThickness, sinkEnabled,
-} from './surface-options.js';
+import { countertopMaterials, maxCountertopThickness, minCountertopThickness } from './surface-options.js';
 import { lowerHandleOptions, upperHandleOptions } from './cabinet-options.js';
 import { cabinetConstruction, cabinetInteriorLayout, removeCabinetInteriorSubtree, supportsCabinetInterior } from './cabinet-interior.js';
+import { partSizeLimit } from './model-dimensions.js';
 
 export const partOffsetLimit = 12000;
-export const partSizeLimit = 5000 + 2 * countertopOverhangLimit;
+export { partSizeLimit };
 export const partDimensions = ['width', 'height', 'depth'];
 export const drawerRatioLimit = 6;
 const [WIDTH, HEIGHT, DEPTH] = [0, 1, 2];
@@ -59,13 +58,12 @@ export function cabinetParts(item, template) {
   const { width: w, height: h, depth: d, thickness: t, type, open } = item;
   const island = type === 'island';
   const construction = cabinetConstruction(item, template);
-  const { toe, countertop, topThickness, bodyHeight, innerWidth, bodyDepth, bodyZ, frontEdge, bayHinges, dividers, shelves, stile, rail } = construction;
+  const { toe, countertop, topThickness, bodyHeight, innerWidth, bodyDepth, bodyZ, frontEdge, sink, sinkW,
+    bayHinges, dividers, dividerPanels, shelves, stile, rail } = construction;
   const faceZ = frontEdge + 1 + t / 2;
-  const sink = countertop && sinkEnabled(item);
-  const sinkW = Math.min(w * 0.65, 550, innerWidth - 6);
   const sinkD = d * 0.60;
   const custom = item.cabinetInterior && cabinetInteriorLayout(item, template, construction);
-  const customPanels = custom?.panels.filter(panel => !panel.fixed) ?? [];
+  const customPanels = custom?.panels.filter(panel => !panel.stock) ?? [];
   const customFronts = custom?.compartments.filter(compartment => compartment.canAddFront[compartment.frontType]) ?? [];
   const parts = new Map();
 
@@ -149,12 +147,7 @@ export function cabinetParts(item, template) {
       ['Top and bottom', [WIDTH, DEPTH, HEIGHT]], template.category === 'Wall' ? { exteriorFace: 'bottom' } : undefined);
     board('back', 'Back panel', [0, bodyY, -d / 2 + 3], [w, bodyHeight, 6],
       ['Back panel', [HEIGHT, WIDTH, DEPTH], 'Plywood'], { material: 'plywood', ...(island && { exteriorFace: 'back' }) });
-    dividers.forEach((x, index) => {
-      const headroom = sink && Math.abs(x) - t / 2 < sinkW / 2 ? Math.max(t, 120 - topThickness) : t;
-      const height = bodyHeight - t - headroom;
-      board(`divider-${index + 1}`, `Divider ${index + 1}`, [x, toe + t + height / 2, bodyZ],
-        [t, height, bodyDepth], ['Internal divider', [HEIGHT, DEPTH, WIDTH]]);
-    });
+    for (const { id, name, position, size } of dividerPanels) board(id, name, position, size, ['Internal divider', [HEIGHT, DEPTH, WIDTH]]);
   }
   if (template.skirtingFinish) {
     const frontInset = Math.min(50, bodyDepth / 5);
@@ -181,11 +174,7 @@ export function cabinetParts(item, template) {
       [w, toe, t], ['Toe kick', [WIDTH, HEIGHT, DEPTH]], { material: 'dark', exteriorFace: 'all' });
   }
 
-  shelves.forEach((y, index) => {
-    const i = index + 1;
-    board('shelf-' + i, 'Shelf ' + i, [0, y, bodyZ - 7.5],
-      [innerWidth, t, bodyDepth - 15], ['Shelf', [WIDTH, DEPTH, HEIGHT]]);
-  });
+  for (const { id, name, position, size } of shelves) board(id, name, position, size, ['Shelf', [WIDTH, DEPTH, HEIGHT]]);
 
   function drawer(id, name, x, y, faceWidth, faceHeight, boxWidth, boxDepth, extension, boxHeightLimit, upper = false) {
     const boxZ = frontEdge - boxDepth / 2 - 8;

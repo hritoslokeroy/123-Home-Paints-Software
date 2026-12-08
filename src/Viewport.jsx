@@ -111,6 +111,7 @@ export async function createThumbnails(entries) {
 export const Viewport = forwardRef(function Viewport({
   project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
   onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps = noGaps, onGapChange, onPlace, onApplyFront, brushSample, onInteriorHover,
+  interiorDrag, ariaLabel = `${view} room design viewport`,
 }, ref) {
   const holder = useRef(null);
   const graphics = useRef(null);
@@ -124,7 +125,7 @@ export const Viewport = forwardRef(function Viewport({
   const target = tool === 'place-adjacent' && placementTarget !== selected ? project.items.find(item => item.id === placementTarget) : null;
   const brush = tool === 'finish-brush' || tool === 'handle-brush';
   props.current = { project, selected, partMode, selectedPart, view, wireframe, tool, snap, roomSetup, roomSelection, onRoomSelect, onRoomTransform,
-    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront, onInteriorHover,
+    onSelect, onTransform, onPartTransform, onZoom, keyboardNavigation, gaps, onApplyFront, onInteriorHover, interiorDrag,
     onHoverCabinet: id => { if (id !== selected && isCabinet(project.items.find(item => item.id === id))) setPlacementTarget(id); },
     onBrushHover: (event, surface) => {
       const preview = brushCursor.current;
@@ -438,10 +439,10 @@ export const Viewport = forwardRef(function Viewport({
     }
     function updateSettings() {
       const isPlan = g.camera.isOrthographicCamera;
+      const { tool } = props.current;
       controls.enableRotate = !isPlan;
       controls.minPolarAngle = isPlan ? 0 : 0.12;
-      controls.maxPolarAngle = isPlan ? 0 : Math.PI * 0.49;
-      const { tool } = props.current;
+      controls.maxPolarAngle = isPlan ? 0 : tool === 'interior' ? Math.PI - 0.12 : Math.PI * 0.49;
       const pans = tool === 'pan' || isPlan;
       controls.mouseButtons.LEFT = pans ? T.MOUSE.PAN : T.MOUSE.ROTATE;
       controls.touches.ONE = pans ? T.TOUCH.PAN : T.TOUCH.ROTATE;
@@ -582,11 +583,11 @@ export const Viewport = forwardRef(function Viewport({
       updateWireframe();
     }
     function updateWireframe() {
-      const { view, wireframe, roomSetup, selected, partMode, selectedPart } = props.current;
+      const { view, wireframe, roomSetup, selected, partMode, selectedPart, tool } = props.current;
       const showEdges = view === '3D' && wireframe && !roomSetup;
       for (const entry of itemModels.values()) {
         const selectedObject = !roomSetup && entry.item.id === selected
-          ? (partMode && selectedPart ? entry.model.getObjectByName(selectedPart) : entry.model) : null;
+          ? (partMode && (selectedPart || tool === 'interior') ? entry.model.getObjectByName(selectedPart) : entry.model) : null;
         if ((showEdges || selectedObject) && !entry.edges) entry.edges = addModelEdges(entry.model, edgeMaterial);
         for (const edge of entry.edges ?? []) {
           let group = edge.parent;
@@ -669,12 +670,13 @@ export const Viewport = forwardRef(function Viewport({
     g?.updateSettings();
   }, [tool, roomSetup]);
 
-  return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={`${view} room design viewport`}>
+  return <div ref={holder} className={`scene-canvas tool-${tool}`} aria-label={ariaLabel}>
     {!error && (gaps.length > 0 || target) && <ViewportCabinetTools overlay={cabinetOverlay} gaps={gaps} target={target}
       onGapChange={onGapChange} onPlace={onPlace} />}
     {!error && brush && <ViewportBrushPreview key={tool} cursor={brushCursor} mode={tool} surface={brushSurface} sample={brushSample} />}
     {error && <div className="scene-error">
-      <p>WebGL is unavailable. You can still render with the CPU, edit through the Inspector, and export cut lists.</p>
+      <p>{tool === 'interior' ? 'WebGL is unavailable. Switch to Front elevation to edit the cabinet.'
+        : 'WebGL is unavailable. You can still render with the CPU, edit through the Inspector, and export cut lists.'}</p>
       {window.visualizerDesktop && !softwareGraphics && <button className="button secondary" onClick={() => {
         window.visualizerDesktop.enableSoftwareGraphics().catch(() => setRestartFailed(true));
       }}>Restart with software 3D</button>}

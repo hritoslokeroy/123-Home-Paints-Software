@@ -1004,7 +1004,7 @@ function App() {
     onSnapChange={setSnap} wireframe={wireframe} onWireframe={toggleWireframe} parameters={project.cabinetParameters}
     onBack={draft => { makerDraft.current = draft; setMaker(null); }} onSave={saveCabinet} />;
 
-  if (section === 'Interior' && item && item.id === interiorEditor?.id) return <CabinetInteriorEditor key={item.id} item={cabinetBelowSlab(item, slab)}
+  if (section === 'Interior' && item && item.id === interiorEditor?.id) return <CabinetInteriorEditor key={item.id} item={cabinetBelowSlab(item, slab)} snap={snap}
     initialPoint={interiorEditor.point} initialPartId={interiorEditor.partId}
     onBack={() => { setInteriorEditor(null); setSection('Design'); }} onUpdate={changes => updateItem(item.id, changes)}
     onUndo={undo} onRedo={redo} canUndo={history.past.length > 0} canRedo={history.future.length > 0} />;

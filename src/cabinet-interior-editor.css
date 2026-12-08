@@ -1,8 +1,13 @@
-.drawing-canvas:has(.interior-case) {
+.drawing-canvas:has(.interior-case), .interior-perspective {
   background-color: #faf8f0;
   background-image: radial-gradient(#8d7f691f 1px, transparent 1px);
   background-size: 18px 18px;
 }
+.interior-perspective { position: absolute; inset: 0; }
+.interior-perspective canvas { cursor: grab; }
+.interior-perspective canvas:active { cursor: grabbing; }
+.interior-perspective .gap-value > span { font-weight: 550; }
+.interior-views { flex-shrink: 0; }
 .interior-case-shadow { fill: #79694e24; }
 .interior-case { fill: #d5b790; stroke: #826747; stroke-width: 1.25; }
 .interior-opening { fill: #c5a886; stroke: #aa8c67; }
@@ -16,7 +21,6 @@
 .interior-front-mark path { fill: none; stroke-width: 2; stroke-linecap: round; }
 .interior-panel-body { fill: #bc936a; stroke: #846347; stroke-width: 0.75; }
 .interior-panel-hit { fill: transparent; }
-.interior-panel[data-fixed="true"] { pointer-events: none; }
 .interior-panel[role="button"]:hover .interior-panel-body, .interior-panel[role="button"]:focus .interior-panel-body { fill: #e7a466; }
 .interior-panel[data-active="true"] .interior-panel-body { fill: #df8642; stroke: #a2471a; stroke-width: 1.5; }
 .interior-dimension path { fill: none; stroke: #8d522d; stroke-width: 1.1; pointer-events: none; }

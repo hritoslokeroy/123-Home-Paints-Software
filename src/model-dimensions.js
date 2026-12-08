@@ -1,3 +1,7 @@
+import { countertopOverhangLimit } from './surface-options.js';
+
+export const partSizeLimit = 5000 + 2 * countertopOverhangLimit;
+
 export function modelDimensionLimits(template, field) {
   const minimum = template.panelCutAxes ? 1 : {
     width: 180,

@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
-import { DoorClosed, PanelsLeftBottom, Redo2, Rows3, SplitSquareHorizontal, SplitSquareVertical, Undo2, X } from 'lucide-react';
+import { Box, DoorClosed, PanelsLeftBottom, Redo2, Rows3, SplitSquareHorizontal, SplitSquareVertical, Undo2, X } from 'lucide-react';
 import { adjustCabinetPanelGap, cabinetInteriorLayout, setCabinetCompartmentFront, splitCabinetCompartment } from './cabinet-interior.js';
 import { catalogById } from './design.js';
 import { DrawingWorkspace, measured } from './DrawingWorkspace.jsx';
 import { IconButton } from './EditorFields.jsx';
+import { CabinetInteriorPerspective } from './CabinetInteriorPerspective.jsx';
 import './cabinet-interior-editor.css';
 
 const sides = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', front: 'Front', back: 'Back' };
 const frontNames = { door: 'Door', drawer: 'Drawer' };
-const panelName = panel => panel.orientation === 'horizontal' ? 'Shelf panel' : 'Divider panel';
+const panelName = panel => panel.name ?? (panel.orientation === 'horizontal' ? 'Shelf panel' : 'Divider panel');
 const zoneName = index => `Compartment ${index + 1}`;
 const zoneSize = zone => `${measured(zone.right - zone.left)} × ${measured(zone.top - zone.bottom)} mm`;
 
 function initialSelection(layout, partId, point) {
-  const panel = partId && layout.panels.find(entry => !entry.fixed && entry.partId === partId);
+  const panel = partId && layout.panels.find(entry => entry.partId === partId);
   if (panel) return panel.id;
   if (!point) return undefined;
   let closest;
@@ -102,7 +103,7 @@ function CabinetElevation({ item, layout, selected, onSelect, onGap }) {
   const left = (820 - width) / 2, top = (550 - height) / 2;
   const x = value => 410 + value * scale;
   const y = value => top + height - value * scale;
-  const selectedPanel = layout.panels.find(panel => !panel.fixed && panel.id === selected);
+  const selectedPanel = layout.panels.find(panel => panel.id === selected);
   const keySelect = (event, id) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -130,16 +131,13 @@ function CabinetElevation({ item, layout, selected, onSelect, onGap }) {
       </g>;
     })}
     {layout.panels.map(panel => {
-      const fixed = panel.fixed;
       const active = panel.id === selected;
       const w = (panel.right - panel.left) * scale, h = (panel.top - panel.bottom) * scale;
       return <g key={panel.id} className="interior-panel" transform={`translate(${x(panel.left)} ${y(panel.top)})`}
-        data-fixed={fixed} data-active={active} {...(!fixed && {
-          role: 'button', tabIndex: 0, 'aria-label': panelName(panel), 'aria-pressed': active,
-          onClick: () => onSelect(panel.id), onKeyDown: event => keySelect(event, panel.id),
-        })}>
-        {!fixed && <rect className="interior-panel-hit" x={Math.min(0, (w - 16) / 2)} y={Math.min(0, (h - 16) / 2)}
-          width={Math.max(16, w)} height={Math.max(16, h)} />}
+        data-active={active} role="button" tabIndex={0} aria-label={panelName(panel)} aria-pressed={active}
+        onClick={() => onSelect(panel.id)} onKeyDown={event => keySelect(event, panel.id)}>
+        <rect className="interior-panel-hit" x={Math.min(0, (w - 16) / 2)} y={Math.min(0, (h - 16) / 2)}
+          width={Math.max(16, w)} height={Math.max(16, h)} />
         <rect className="interior-panel-body" width={w} height={h} />
       </g>;
     })}
@@ -156,12 +154,14 @@ function CabinetElevation({ item, layout, selected, onSelect, onGap }) {
   </svg>;
 }
 
-export function CabinetInteriorEditor({ item, onUpdate, onBack, initialPartId, initialPoint, onUndo, onRedo, canUndo, canRedo }) {
+export function CabinetInteriorEditor({ item, snap, onUpdate, onBack, initialPartId, initialPoint, onUndo, onRedo, canUndo, canRedo }) {
   const template = catalogById[item.type];
   const layout = useMemo(() => cabinetInteriorLayout(item, template), [item, template]);
   const [selection, setSelection] = useState(() => initialSelection(layout, initialPartId, initialPoint));
+  const [perspective, setPerspective] = useState(false);
   const compartments = layout?.compartments ?? [];
-  const panels = layout?.panels.filter(panel => !panel.fixed) ?? [];
+  const panels = layout?.panels ?? [];
+  const addedPanels = panels.filter(panel => !panel.stock);
   const selectedPanel = panels.find(panel => panel.id === selection);
   const zoneIndex = Math.max(0, compartments.findIndex(zone => zone.id === selection));
   const zone = !selectedPanel && compartments[zoneIndex];
@@ -171,7 +171,7 @@ export function CabinetInteriorEditor({ item, onUpdate, onBack, initialPartId, i
     const patch = splitCabinetCompartment(item, template, zone.id, orientation);
     if (!patch) return;
     const next = cabinetInteriorLayout({ ...item, ...patch }, template);
-    const added = next.panels.find(panel => !panel.fixed && !panels.some(previous => previous.id === panel.id));
+    const added = next.panels.find(panel => !panel.stock && !panels.some(previous => previous.id === panel.id));
     if (added) setSelection(added.id);
     onUpdate(patch);
   }
@@ -186,21 +186,37 @@ export function CabinetInteriorEditor({ item, onUpdate, onBack, initialPartId, i
     if (patch) onUpdate(patch);
   }
 
-  return <DrawingWorkspace title="Cabinet Internal Editor" subtitle="Front elevation" project={item.name} backLabel="Back to kitchen" onBack={onBack}
-    action={(onUndo || onRedo) && <div className="history-buttons">
-      {onUndo && <IconButton icon={Undo2} label="Undo interior edit" disabled={!canUndo} onClick={onUndo} />}
-      {onRedo && <IconButton icon={Redo2} label="Redo interior edit" disabled={!canRedo} onClick={onRedo} />}
-    </div>}
-    drawing={layout && compartments.length ? <CabinetElevation item={item} layout={layout} selected={selected} onSelect={setSelection} onGap={setGap} />
-      : <p className="drawing-empty">This cabinet has no editable interior space.</p>}
-    drawingFooter={layout && <><span><PanelsLeftBottom size={15} /> {item.width} × {item.height} × {item.depth} mm</span>
-      <span>{compartments.length} {compartments.length === 1 ? 'compartment' : 'compartments'}</span></>}>
+  const view = perspective ? '3D perspective' : 'Front elevation';
+  return <DrawingWorkspace title="Cabinet Internal Editor" subtitle={view} project={item.name} backLabel="Back to kitchen" onBack={onBack}
+    action={<>
+      <div className="view-modes interior-views" role="group" aria-label="Interior view">
+        <button type="button" className={!perspective ? 'active' : ''} aria-pressed={!perspective} onClick={() => setPerspective(false)}>
+          <PanelsLeftBottom size={15} /> Front elevation
+        </button>
+        <button type="button" className={perspective ? 'active' : ''} aria-pressed={perspective} onClick={() => setPerspective(true)}>
+          <Box size={15} /> 3D perspective
+        </button>
+      </div>
+      {(onUndo || onRedo) && <div className="history-buttons">
+        {onUndo && <IconButton icon={Undo2} label="Undo interior edit" disabled={!canUndo} onClick={onUndo} />}
+        {onRedo && <IconButton icon={Redo2} label="Redo interior edit" disabled={!canRedo} onClick={onRedo} />}
+      </div>}
+    </>}
+    drawing={perspective ? <CabinetInteriorPerspective item={item} panel={selectedPanel} snap={snap} onGap={setGap}
+      onSelect={(partId, point) => setSelection(initialSelection(layout, partId, point))} />
+      : compartments.length ? <CabinetElevation item={item} layout={layout} selected={selected} onSelect={setSelection} onGap={setGap} />
+        : <p className="drawing-empty">This cabinet has no editable interior space.</p>}
+    drawingFooter={<><span><PanelsLeftBottom size={15} /> {item.width} × {item.height} × {item.depth} mm</span>
+      <span>{perspective ? 'Drag the background to orbit. Select a panel, then drag it to move.'
+        : `${compartments.length} ${compartments.length === 1 ? 'compartment' : 'compartments'}`}</span></>}>
     {compartments.length > 0 && <section className="inspect-section">
       <h2>Interior selection</h2>
       <label className="surface-field"><span>{selectedPanel ? panelName(selectedPanel) : zoneSize(zone)}</span>
         <select className="select-input interior-selection" aria-label="Interior selection" value={selected} onChange={event => setSelection(event.target.value)}>
           <optgroup label="Compartments">{compartments.map((entry, index) => <option key={entry.id} value={entry.id}>{zoneName(index)}</option>)}</optgroup>
-          {panels.length > 0 && <optgroup label="Panels">{panels.map((entry, index) => <option key={entry.id} value={entry.id}>{panelName(entry)} {index + 1}</option>)}</optgroup>}
+          {panels.length > 0 && <optgroup label="Panels">{panels.map(entry => <option key={entry.id} value={entry.id}>
+            {entry.name ?? `${panelName(entry)} ${addedPanels.indexOf(entry) + 1}`}
+          </option>)}</optgroup>}
         </select>
       </label>
     </section>}

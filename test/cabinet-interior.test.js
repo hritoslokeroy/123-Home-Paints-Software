@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { adjustCabinetPanelGap, cabinetInteriorLayout, setCabinetCompartmentFront, splitCabinetCompartment } from '../src/cabinet-interior.js';
-import { cabinetParts, changeCabinetPart } from '../src/cabinet-parts.js';
+import { cabinetParts, changeCabinetPart, partOffset } from '../src/cabinet-parts.js';
 import { catalogById, cutParts, emptyProject, makeItem } from '../src/design.js';
 import { parseProjectFile, serializeProject } from '../src/project-file.js';
 
@@ -14,7 +14,7 @@ test('panel gap edits move the split and fit its board within all six sides of t
     item = { ...item, ...adjustCabinetPanelGap(item, template, opening.id, side, amount) };
   }
   const layout = cabinetInteriorLayout(item, template);
-  const panel = layout.panels.find(part => !part.fixed);
+  const panel = layout.panels.find(part => !part.stock);
   const gaps = Object.fromEntries(panel.gaps.map(({ side, value }) => [side, value]));
   assert.deepEqual(gaps, { bottom: 123, top: opening.top - opening.bottom - item.thickness - 123, left: 20, right: 30, back: 24, front: 46 });
   assert.equal(layout.compartments.find(entry => entry.id === `${opening.id}a`).top, opening.bottom + 123);
@@ -70,4 +70,42 @@ test('editing an axis gap clamps it to leave room for both children, including a
   const drawer = cabinetInteriorLayout(item, template).compartments[0];
   assert.equal(drawer.right - drawer.left, 80);
   assert.equal(drawer.frontType, 'drawer');
+});
+
+test('the interior editor uses the measured stock shelf and saves both movement and edge edits', () => {
+  const template = catalogById.wall;
+  let item = makeItem(template.id, { partEdits: { 'shelf-1': { y: 15, depth: 270, z: -4 } } });
+  const shelf = () => cabinetInteriorLayout(item, template).panels.find(panel => panel.id === 'shelf-1');
+  const gap = side => shelf().gaps.find(entry => entry.side === side).value;
+  const start = shelf();
+  const distanceToNextShelf = start.gaps.find(entry => entry.side === 'top').value;
+  item = { ...item, ...adjustCabinetPanelGap(item, template, start.id, 'bottom', gap('bottom') + 35) };
+  assert.equal(gap('top'), distanceToNextShelf - 35);
+  item = { ...item, ...adjustCabinetPanelGap(item, template, start.id, 'front', gap('front') + 10) };
+  assert.equal(shelf().front, start.front - 10);
+  assert.equal(shelf().back, start.back);
+  const board = cabinetParts(item, template).find(part => part.id === start.id);
+  const offset = partOffset(item, board.id);
+  assert.equal(board.position[1] + offset.y + board.size[1] / 2, shelf().top);
+  assert.equal(board.position[2] + offset.z + board.size[2] / 2, shelf().front);
+
+  const saved = parseProjectFile(serializeProject({ ...emptyProject('Adjusted shelves'), items: [item] })).items[0];
+  assert.deepEqual(saved.partEdits, item.partEdits);
+});
+
+test('moving a stock divider leaves room for custom shelves and drawers in adjoining compartments', () => {
+  const template = catalogById['full-four-door'];
+  let item = makeItem(template.id);
+  const [left] = cabinetInteriorLayout(item, template).compartments;
+  item = { ...item, ...splitCabinetCompartment(item, template, left.id, 'vertical') };
+  item = { ...item, ...setCabinetCompartmentFront(item, template, `${left.id}b`, 'drawer') };
+  const stock = cabinetInteriorLayout(item, template).panels.find(panel => panel.partId === 'divider-1');
+  const adjusted = { ...item, ...adjustCabinetPanelGap(item, template, stock.id, 'left', 1) };
+  const layout = cabinetInteriorLayout(adjusted, template);
+  const moved = layout.panels.find(panel => panel.id === stock.id);
+  assert.equal(moved.left - layout.bounds.left, 30 + item.thickness + 80);
+  const drawer = layout.compartments.find(compartment => compartment.id === `${left.id}b`);
+  assert.equal(drawer.frontType, 'drawer');
+  assert.equal(drawer.right - drawer.left, 80);
+  assert.ok(cabinetParts(adjusted, template).some(part => part.id === `interior-${left.id}b-drawer`));
 });

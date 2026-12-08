@@ -8,13 +8,14 @@ import { finishSwatchStyle } from './laminates.js';
 
 function GapValue({ gap, onChange }) {
   const [editing, setEditing] = useState(false);
-  const label = `${gap.side[0].toUpperCase()}${gap.side.slice(1)} gap to ${gap.name}`;
+  const side = gap.side[0].toUpperCase() + gap.side.slice(1);
+  const label = `${side} gap to ${gap.name}`;
   const displayed = measuredGap(gap.amount);
   const value = Number.isFinite(displayed) ? displayed : 0;
   if (!editing) return <button className="gap-value" type="button" aria-label={`${label}, ${value} mm`}
-    title={`${label}. Click to edit.`} onClick={() => setEditing(true)}>{value} mm</button>;
+    title={`${label}. Click to edit.`} onClick={() => setEditing(true)}>{gap.showSide && <span>{side}</span>}{value} mm</button>;
   return <span className="gap-edit">
-    <input type="number" min="0" step="any" inputMode="decimal" defaultValue={value} aria-label={label} autoFocus
+    <input type="number" min={gap.min ?? 0} max={gap.max} step="any" inputMode="decimal" defaultValue={value} aria-label={label} autoFocus
       onFocus={event => event.currentTarget.select()}
       onBlur={event => {
         const raw = event.currentTarget.value;
@@ -125,14 +126,15 @@ export function positionCabinetTools(overlay, camera, width, height, gaps, enabl
     const span = Math.hypot(dx, dy);
     const capX = span > 1 ? -4 * dy / span : 4, capY = span > 1 ? 4 * dx / span : 0;
     line.setAttribute('d', `M ${from.x} ${from.y} L ${to.x} ${to.y} M ${from.x - capX} ${from.y - capY} l ${2 * capX} ${2 * capY} M ${to.x - capX} ${to.y - capY} l ${2 * capX} ${2 * capY}`);
-    const x = clamp((from.x + to.x) / 2, 61, width - 45);
+    const labelWidth = gap.showSide ? 96 : 65;
+    const x = clamp((from.x + to.x) / 2, 61, width - Math.max(45, labelWidth / 2 + 6));
     const center = clamp((from.y + to.y) / 2 - 9, 58, height - 48);
     let y = center;
     for (const shift of [0, -29, 29, -58, 58, -87, 87]) {
       y = clamp(center + shift, 58, height - 48);
-      if (occupied.every(point => Math.abs(x - point.x) >= 65 || Math.abs(y - point.y) >= 27)) break;
+      if (occupied.every(point => Math.abs(x - point.x) >= (labelWidth + point.labelWidth) / 2 || Math.abs(y - point.y) >= 27)) break;
     }
-    occupied.push({ x, y });
+    occupied.push({ x, y, labelWidth });
     label.style.left = `${x}px`;
     label.style.top = `${y}px`;
   }

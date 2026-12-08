@@ -47,13 +47,14 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
 
   function modelAtPointer() {
     if (props.current.roomSetup) return null;
-    const hit = raycaster.intersectObject(items, true)[0];
+    const hits = raycaster.intersectObject(items, true);
+    const hit = props.current.tool === 'interior' ? hits.find(({ object }) => object.isMesh && isVisible(object)) : hits[0];
     if (!hit) return null;
     let model = hit.object;
     while (model && !model.userData.itemId) model = model.parent;
     const frontId = model?.userData.frontId;
     const { partMode, selected } = props.current;
-    if (partMode && model?.userData.itemId === selected) return { model, frontId, distance: hit.distance };
+    if (partMode && model?.userData.itemId === selected) return { model, frontId, distance: hit.distance, point: hit.point };
     while (model?.userData.partId) model = model.parent;
     return { model, frontId, distance: hit.distance };
   }
@@ -121,7 +122,7 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     clearInteriorHover();
     if (event.button !== 0) return;
     canvas.focus({ preventScroll: true });
-    const { tool, selected, selectedPart, partMode, roomSelection } = props.current;
+    const { tool, selected, selectedPart, partMode, roomSelection, interiorDrag } = props.current;
     cast(event);
     if (cabinetActionTools.includes(tool)) {
       if (tool !== 'place-adjacent') brushPreview(event, tool);
@@ -139,26 +140,30 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     if (confirmedRoom && (room.endpoint || tool === 'structure' || tool === 'move') && roomInteractions.begin(event, room)) return;
     const scale = tool === 'scale' && handle ? viewport.scaleTarget : null;
     const target = handle ? (scale?.target ?? viewport.selectedModel) : room ? null : modelHit?.model;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, target, room, handle };
-    if (!target || target.userData.scalePart?.parametric || (tool !== 'move' && !(tool === 'rotate' && handle) && !scale)) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, target, room, handle, point: modelHit?.point };
+    if (!target) return;
     const { itemId, partId = null } = target.userData;
+    const panel = tool === 'interior' && partId && partId === selectedPart && interiorDrag;
+    const transform = !target.userData.scalePart?.parametric && (tool === 'move' || (tool === 'rotate' && handle) || scale);
+    if (!panel && !transform) return;
     if (!scale?.selection && (itemId !== selected || (partMode && (!partId || partId !== selectedPart)))) return;
     const initial = target.position.clone();
     const initialScale = target.scale.clone();
     const initialWorld = target.getWorldPosition(new T.Vector3());
     const initialOrientation = target.quaternion.clone();
-    const center = gizmos.root.position.clone();
+    const center = panel ? modelHit.point : gizmos.root.position.clone();
     const plane = tool === 'rotate' ? new T.Plane().setFromNormalAndCoplanarPoint(handle.direction, center)
       : new T.Plane(up, -initialWorld.y);
     const dimension = scale?.dimensions[handle.axis];
-    const direction = dimension ? handle.direction.clone().applyQuaternion(target.getWorldQuaternion(new T.Quaternion()))
-      .multiplyScalar(dimension.sign ?? 1) : handle?.direction;
+    let direction = handle?.direction;
+    if (panel) direction = panel.axis === 'x' ? new T.Vector3(1, 0, 0) : up;
+    else if (dimension) direction = direction.clone().applyQuaternion(target.getWorldQuaternion(new T.Quaternion())).multiplyScalar(dimension.sign ?? 1);
     const anchor = tool === 'rotate' ? ringDirection(plane, center)
-      : handle ? axisProjection(raycaster.ray, center, direction) : planePoint(plane);
+      : direction ? axisProjection(raycaster.ray, center, direction) : planePoint(plane);
     if (anchor === null) return;
     const parentRotation = target.parent.getWorldQuaternion(new T.Quaternion()).invert();
     drag = { target, initial, initialScale, initialWorld, initialOrientation, parentRotation, center, plane, anchor, tool, handle,
-      scale, direction, dimension, changes: null };
+      scale, panel, direction, dimension, changes: null };
     event.stopImmediatePropagation();
     canvas.setPointerCapture(event.pointerId);
     controls.enabled = false;
@@ -185,10 +190,18 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
     event.stopImmediatePropagation();
     cast(event);
     const { target, initial, initialScale, initialWorld, initialOrientation, parentRotation, center, plane, anchor, tool, handle,
-      scale, direction, dimension } = drag;
+      scale, panel, direction, dimension } = drag;
     const { project: { room } } = props.current;
     const snap = event.shiftKey ? 'off' : props.current.snap;
-    if (tool === 'scale') {
+    if (panel) {
+      const amount = axisProjection(raycaster.ray, center, direction);
+      if (amount === null) return;
+      const { axis, gap } = panel;
+      const delta = snapMillimeters((amount - anchor) * 1000, snap, 10);
+      const value = T.MathUtils.clamp(gap.value + delta, gap.min, gap.max);
+      target.position[axis] = initial[axis] + (value - gap.value) / 1000;
+      drag.changes = value === gap.value ? null : { [gap.side]: value };
+    } else if (tool === 'scale') {
       const amount = axisProjection(raycaster.ray, center, direction);
       if (amount === null) return;
       const { field, size, limits, fixedEdge } = dimension;
@@ -238,13 +251,13 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
 
   function end(event) {
     if (event.pointerId !== press?.id) return;
-    if (drag?.scale) move(event);
-    const { target, room, x, y, moved, mode, cabinet, handle } = press;
+    if (drag?.scale || drag?.panel) move(event);
+    const { target, room, x, y, moved, mode, cabinet, handle, point } = press;
     const changes = drag?.changes;
     const scaledRoom = drag?.scale?.selection;
     const captured = Boolean(drag);
     const { itemId = null, partId = null } = target?.userData ?? {};
-    if (drag?.scale) {
+    if (drag?.scale || drag?.panel) {
       target.position.copy(drag.initial);
       target.scale.copy(drag.initialScale);
       invalidate();
@@ -261,7 +274,7 @@ export function bindViewportInteractions(viewport, props, roomInteractions) {
       } else if (mode) {
         if (cabinet?.frontId) props.current.onApplyFront?.(cabinet.id, cabinet.frontId);
       } else if (room) props.current.onRoomSelect(room.selection);
-      else if (!handle) props.current.onSelect(itemId, partId);
+      else if (!handle) props.current.onSelect(itemId, partId, point);
     }
   }
 

@@ -1,7 +1,10 @@
-import { countertopSettings } from './surface-options.js';
+import { partSizeLimit } from './model-dimensions.js';
+import { countertopSettings, sinkEnabled } from './surface-options.js';
 
 const axes = [ ['left', 'right'], ['bottom', 'top'], ['back', 'front'] ];
 const splitAxes = { vertical: axes[0], horizontal: axes[1] };
+const positionFields = ['x', 'y', 'z'];
+const dimensionFields = ['width', 'height', 'depth'];
 const minimumOpening = 30;
 const maxDepth = 16;
 const maxEdits = 64;
@@ -29,6 +32,8 @@ export function cabinetConstruction(item, template) {
   const bodyDepth = depth - thickness;
   const bodyZ = 6 - thickness / 2;
   const frontEdge = bodyZ + bodyDepth / 2;
+  const sink = countertop && sinkEnabled(item);
+  const sinkW = Math.min(width * 0.65, 550, innerWidth - 6);
   const bayHinges = template.doorBays?.flatMap(count => count === 2 ? [-1, 1] : [-1]);
   const dividers = [];
   let doors = 0;
@@ -38,38 +43,46 @@ export function cabinetConstruction(item, template) {
   }
   const shelfCount = template.frameDoors || template.pullout || template.drawerRatios || dividers.length ? 0
     : ({ drawer: 0, sink: 0, tall: 4, wall: 2, shelf: 2 }[type] ?? 1);
-  const shelves = Array.from({ length: shelfCount }, (_, index) =>
-    toe + thickness + (index + 1) * (bodyHeight - 2 * thickness) / (shelfCount + 1));
+  const shelves = Array.from({ length: shelfCount }, (_, index) => ({
+    id: `shelf-${index + 1}`, name: `Shelf ${index + 1}`,
+    position: [0, toe + thickness + (index + 1) * (bodyHeight - 2 * thickness) / (shelfCount + 1), bodyZ - 7.5],
+    size: [innerWidth, thickness, bodyDepth - 15],
+  }));
+  const dividerPanels = dividers.map((x, index) => {
+    const headroom = sink && Math.abs(x) - thickness / 2 < sinkW / 2 ? Math.max(thickness, 120 - topThickness) : thickness;
+    const height = bodyHeight - thickness - headroom;
+    return { id: `divider-${index + 1}`, name: `Divider ${index + 1}`,
+      position: [x, toe + thickness + height / 2, bodyZ], size: [thickness, height, bodyDepth] };
+  });
   const stile = Math.min(52, Math.floor(width / 5));
   const rail = Math.min(55, Math.floor(bodyHeight / 5));
-  return { toe, countertop, topThickness, bodyHeight, innerWidth, bodyDepth, bodyZ, frontEdge, bayHinges, dividers, shelves, stile, rail };
+  return { toe, countertop, topThickness, bodyHeight, innerWidth, bodyDepth, bodyZ, frontEdge, sink, sinkW, bayHinges, dividers, dividerPanels, shelves, stile, rail };
 }
 
-// Static shelves and dividers keep their own part IDs when an interior layout is added.
 function stockOpenings(item, template, construction) {
   const { width, depth, thickness } = item;
-  const { toe, bodyHeight, frontEdge, dividers, shelves, stile, rail } = construction;
+  const { toe, bodyHeight, frontEdge, dividerPanels, shelves, stile, rail } = construction;
   const caseInset = template.frameDoors ? stile : thickness;
   const verticalInset = template.frameDoors ? rail : thickness;
   const bounds = { left: -width / 2 + caseInset, right: width / 2 - caseInset,
     bottom: toe + verticalInset, top: toe + bodyHeight - verticalInset, back: -depth / 2 + 6, front: frontEdge };
-  function partitions(positions, orientation, prefix) {
+  function partitions(boards, orientation) {
     const [low, high] = splitAxes[orientation];
-    const positionField = orientation === 'vertical' ? 'x' : 'y';
-    const sizeField = orientation === 'vertical' ? 'width' : 'height';
-    return positions.flatMap((position, index) => {
-      const partId = `${prefix}-${index + 1}`;
-      const edit = item.partEdits?.[partId];
+    return boards.flatMap(({ id, name, position, size }, index) => {
+      const edit = item.partEdits?.[id];
       if (edit?.deleted || edit?.rotation || edit?.rotationX || edit?.rotationZ) return [];
-      const middle = position + (edit?.[positionField] ?? 0), half = (edit?.[sizeField] ?? thickness) / 2;
-      const start = middle - half, end = middle + half;
-      if (start <= bounds[low] || end >= bounds[high]) return [];
-      return [{ ...bounds, id: partId, partId, orientation, [low]: start, [high]: end, index: index + 1,
-        front: orientation === 'horizontal' ? frontEdge - 15 : frontEdge, gaps: [], fixed: true }];
+      const panel = { id, name, partId: id, orientation, index: index + 1, stock: true };
+      axes.forEach(([start, end], dimension) => {
+        const middle = position[dimension] + (edit?.[positionFields[dimension]] ?? 0);
+        const half = clamp(edit?.[dimensionFields[dimension]] ?? size[dimension], 1, partSizeLimit) / 2;
+        panel[start] = middle - half;
+        panel[end] = middle + half;
+      });
+      return panel[low] > bounds[low] && panel[high] < bounds[high] ? [panel] : [];
     }).sort((first, second) => first[low] - second[low]);
   }
-  const vertical = partitions(dividers, 'vertical', 'divider');
-  const horizontal = partitions(shelves, 'horizontal', 'shelf');
+  const vertical = partitions(dividerPanels, 'vertical');
+  const horizontal = partitions(shelves, 'horizontal');
   function segments(panels, [low, high]) {
     const openings = [];
     let start = bounds[low], index = 0;
@@ -85,7 +98,7 @@ function stockOpenings(item, template, construction) {
   }
   const roots = segments(vertical, axes[0]).flatMap(({ index: column, ...width }) =>
     segments(horizontal, axes[1]).map(({ index: row, ...height }) => ({ ...bounds, ...width, ...height, id: `c${column}${row}` })));
-  return { bounds, roots, panels: [...vertical, ...horizontal] };
+  return { bounds, roots, stock: [vertical, horizontal] };
 }
 
 function frontOptions(bounds) {
@@ -95,7 +108,7 @@ function frontOptions(bounds) {
 
 export function cabinetInteriorLayout(item, template, construction) {
   if (!supportsCabinetInterior(template)) return { bounds: null, compartments: [], panels: [] };
-  const { bounds, roots, panels } = stockOpenings(item, template, construction ?? cabinetConstruction(item, template));
+  const { bounds, roots, stock } = stockOpenings(item, template, construction ?? cabinetConstruction(item, template));
   const edits = item.cabinetInterior ?? {};
   const editCount = Object.keys(edits).length;
   const compartments = [];
@@ -110,6 +123,28 @@ export function cabinetInteriorLayout(item, template, construction) {
     return split === axis ? first + thickness + second : Math.max(first, second);
   }
 
+  const panels = stock.flatMap(peers => peers.map((panel, index) => {
+    const split = splitAxes[panel.orientation];
+    const gaps = axes.flatMap(axis => {
+      const [low, high] = axis;
+      const size = span(panel, axis);
+      if (axis !== split) {
+        const before = panel[low] - bounds[low], after = bounds[high] - panel[high];
+        return [[low, before], [high, after]].map(([side, value]) => ({ side, value,
+          min: Math.min(value, Math.max(0, size + value - partSizeLimit)), max: size + value - 1 }));
+      }
+      const before = panel[low] - (peers[index - 1]?.[high] ?? bounds[low]);
+      const after = (peers[index + 1]?.[low] ?? bounds[high]) - panel[high];
+      const reserve = (edge, coordinate) => roots.reduce((minimum, region) => Math.abs(region[edge] - coordinate) < 0.0001
+        ? Math.max(minimum, requiredSpan(region.id, axis)) : minimum, minimumOpening);
+      const minBefore = Math.min(before, reserve(high, panel[low]));
+      const minAfter = Math.min(after, reserve(low, panel[high]));
+      return [{ side: low, value: before, min: minBefore, max: before + after - minAfter },
+        { side: high, value: after, min: minAfter, max: before + after - minBefore }];
+    });
+    return { ...panel, gaps };
+  }));
+
   function visit(region) {
     const { id } = region;
     const node = edits[id];
@@ -123,7 +158,7 @@ export function cabinetInteriorLayout(item, template, construction) {
       if (available >= minimumLow + minimumHigh) {
         const offset = clamp(node.offset, minimumLow, available - minimumHigh);
         const start = region[low] + offset, end = start + thickness;
-        const panel = { ...region, partId: `interior-${id}-panel`, orientation, [low]: start, [high]: end, fixed: false, gaps: [] };
+        const panel = { ...region, partId: `interior-${id}-panel`, orientation, [low]: start, [high]: end, gaps: [] };
         panel.gaps.push({ side: low, value: offset, min: minimumLow, max: available - minimumHigh },
           { side: high, value: available - offset, min: minimumHigh, max: available - minimumLow });
         for (const perpendicular of axes.filter(candidate => candidate !== axis)) {
@@ -177,11 +212,22 @@ export function setCabinetCompartmentFront(item, template, id, front) {
 }
 
 export function adjustCabinetPanelGap(item, template, id, side, value) {
-  const panel = cabinetInteriorLayout(item, template).panels.find(entry => entry.id === id && !entry.fixed);
+  const panel = cabinetInteriorLayout(item, template).panels.find(entry => entry.id === id);
   const gap = panel?.gaps.find(entry => entry.side === side);
   if (!gap || !Number.isFinite(value)) return null;
   const adjusted = clamp(value, gap.min, gap.max);
   if (Math.abs(adjusted - gap.value) < 0.0001) return null;
+  if (panel.stock) {
+    const index = axes.findIndex(axis => axis.includes(side));
+    const axis = axes[index];
+    const translates = axis === splitAxes[panel.orientation];
+    const field = positionFields[index];
+    const edgeDelta = (adjusted - gap.value) * (side === axis[0] ? 1 : -1);
+    const edit = { ...item.partEdits?.[panel.partId] };
+    edit[field] = (edit[field] ?? 0) + edgeDelta * (translates ? 1 : 0.5);
+    if (!translates) edit[dimensionFields[index]] = span(panel, axis) + gap.value - adjusted;
+    return { partEdits: { ...item.partEdits, [panel.partId]: edit } };
+  }
   const node = item.cabinetInterior[id];
   const [low, high] = splitAxes[node.orientation];
   const change = side === low || side === high
