@@ -40,6 +40,7 @@ export function PhotoCanvas({ photo, mask, walls, shades, selectedWall, referenc
   const comparing = mode === 'compare' && !showMask;
   const lasso = tool === 'lasso';
   const brushing = tool === 'add' || tool === 'erase';
+  const interactionClass = lasso ? ' paint-photo-lasso' : brushing ? ' paint-photo-brush' : onPick && !comparing ? ' paint-photo-select' : '';
 
   function redraw() {
     if (frame.current) return;
@@ -148,7 +149,7 @@ export function PhotoCanvas({ photo, mask, walls, shades, selectedWall, referenc
     redraw();
   }
 
-  return <div className={`paint-photo${tool ? ' paint-photo-brush' : onPick && !comparing ? ' paint-photo-select' : ''}`}
+  return <div className={`paint-photo${interactionClass}`}
     style={{ '--photo-ratio': width / height }} tabIndex={lasso ? 0 : undefined} onClick={pick}
     onPointerDown={start} onPointerMove={move} onPointerUp={event => finish(event, true)} onPointerCancel={event => finish(event, false)}
     onPointerLeave={() => { if (cursor.current) cursor.current.hidden = true; if (lasso) setHover(null); }}>
