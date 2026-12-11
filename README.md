@@ -8,7 +8,7 @@ Open **Painting** from the project dashboard or the kitchen editor. Drop a JPG, 
 
 After detection, choose **Polygon lasso** and click around the wall you want to separate. Click the first point, press **Enter**, or choose **Separate wall** to close the outline. The outline selects only detected wall pixels. Repeat for each wall, then select a wall in the photo or from the **Walls** row to apply its own shade.
 
-In **Shade Code**, choose **Apcolite**, **Ace / Apex**, or **Royale** and search by shade name or code. The on-screen swatches use colours sampled from the supplied shade cards. You can also enter a custom colour.
+In **Shade Code**, choose **Apcolite**, **Ace / Apex**, **Royale**, or **Complete Shade Book** and search by shade name or code. The complete book includes all 2,224 shades from the supplied PDF, with its original colour values and 11 colour families. Use **Shade group** to browse by family. You can also enter a custom colour.
 
 The preview keeps the photograph’s light, shadows, and texture. Use **Compare** to slide between the original and the painted photo. Turn on **Mask** to see the areas that will be repainted. Use **Add** or **Erase** to refine the selected wall, and **Ctrl+Z** to undo painting edits.
 

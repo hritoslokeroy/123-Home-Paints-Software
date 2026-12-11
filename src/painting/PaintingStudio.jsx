@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownToLine, ArrowLeft, Check, Eraser, ImagePlus, Lasso, LoaderCircle, MousePointer2, Paintbrush, Palette, ScanLine, Search, Undo2, Upload,
+  ArrowDownToLine, ArrowLeft, Check, ChevronLeft, ChevronRight, Eraser, ImagePlus, Lasso, LoaderCircle, MousePointer2,
+  Paintbrush, Palette, ScanLine, Search, Undo2, Upload,
 } from 'lucide-react';
 import demoUrl from './demo-room.webp';
 import workerEngine from './painting.worker.js?worker&url';
@@ -11,6 +12,7 @@ import { coveredWalls, lassoWall } from './wall-regions.js';
 import './painting.css';
 
 const searchableText = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const shadesPerPage = 120;
 const newPainting = colour => ({ mask: null, walls: null, colours: [colour] });
 const wallName = (wall, separated) => wall ? `Wall ${wall}` : separated ? 'Remaining walls' : 'Detected walls';
 
@@ -18,14 +20,34 @@ function ColourLibrary({ selected, activeWall, choose }) {
   const [palette, setPalette] = useState(paintPalettes[0]);
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
-  const terms = searchableText(query).trim().split(/\s+/);
-  const visible = palette.groups.filter(section => !group || section.name === group).map(section => ({
-    ...section,
-    shades: section.shades.filter(shade => {
-      const label = searchableText(`${shade.name} ${shade.code} ${shade.code.replaceAll(' ', '')} ${shade.hex}`);
-      return terms.every(term => label.includes(term));
-    }),
-  })).filter(section => section.shades.length);
+  const [page, setPage] = useState(0);
+  const swatches = useRef(null);
+  const matches = useMemo(() => {
+    const sections = group ? palette.groups.filter(section => section.name === group) : palette.groups;
+    const search = searchableText(query).trim();
+    if (!search) return sections;
+    const terms = search.split(/\s+/);
+    return sections.map(section => ({
+      ...section,
+      shades: section.shades.filter(shade => {
+        const label = searchableText(`${shade.name} ${shade.code} ${shade.code.replaceAll(' ', '')} ${shade.hex}`);
+        return terms.every(term => label.includes(term));
+      }),
+    })).filter(section => section.shades.length);
+  }, [palette, group, query]);
+  const total = matches.reduce((count, section) => count + section.shades.length, 0);
+  const first = page * shadesPerPage, last = Math.min(first + shadesPerPage, total);
+  const visible = [];
+  let offset = 0;
+  for (const section of matches) {
+    const end = offset + section.shades.length;
+    if (end > first && offset < last) {
+      visible.push({ ...section, shades: section.shades.slice(Math.max(0, first - offset), last - offset) });
+    }
+    offset = end;
+  }
+
+  useEffect(() => { swatches.current.scrollTop = 0; }, [palette, group, query, page]);
 
   return <aside className="paint-library" aria-label="Shade Code colour library">
     <div className="paint-library-head"><div className="paint-pencil"><Palette size={19} /></div>
@@ -33,15 +55,16 @@ function ColourLibrary({ selected, activeWall, choose }) {
     </div>
     <div className="paint-collections" role="group" aria-label="Shade cards">
       {paintPalettes.map(card => <button type="button" key={card.id} aria-pressed={palette.id === card.id}
-        onClick={() => { setPalette(card); setGroup(''); }}>{card.name}</button>)}
+        className={card.id === 'complete-shade-book' ? 'paint-shade-book-tab' : undefined}
+        onClick={() => { setPalette(card); setGroup(''); setPage(0); }}>{card.name}</button>)}
     </div>
     <label className="paint-search"><Search size={16} /><input type="search" aria-label="Search paint colours" placeholder="Search shade name or code"
-      value={query} onChange={event => setQuery(event.target.value)} /></label>
-    <label className="paint-group"><select aria-label="Shade group" value={group} onChange={event => setGroup(event.target.value)}>
+      value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
+    <label className="paint-group"><select aria-label="Shade group" value={group} onChange={event => { setGroup(event.target.value); setPage(0); }}>
       <option value="">All shades</option>
       {palette.groups.map(section => <option key={section.name} value={section.name}>{section.name}</option>)}
     </select></label>
-    <div className="paint-swatches" key={`${palette.id}/${group}`}>
+    <div className="paint-swatches" ref={swatches}>
       {visible.length ? visible.map(section => <section className="paint-shade-group" key={section.name}>
         {!group && <h3>{section.name}</h3>}
         <div className="paint-swatches-grid">{section.shades.map(shade => {
@@ -56,6 +79,13 @@ function ColourLibrary({ selected, activeWall, choose }) {
         })}</div>
       </section>) : <p className="paint-no-colours">No shades match your search.</p>}
     </div>
+    {total > shadesPerPage && <nav className="paint-shade-pages" aria-label="Shade pages">
+      <button type="button" className="paint-button paint-secondary" aria-label="Previous shades" title="Previous shades"
+        disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={16} /></button>
+      <span aria-live="polite">{(first + 1).toLocaleString()}–{last.toLocaleString()} of {total.toLocaleString()}</span>
+      <button type="button" className="paint-button paint-secondary" aria-label="Next shades" title="Next shades"
+        disabled={last === total} onClick={() => setPage(page + 1)}><ChevronRight size={16} /></button>
+    </nav>}
     <div className="paint-library-foot">
       {selected && <div className="paint-selected"><span className="paint-selected-chip" style={{ background: selected.hex }} />
         <div><strong>{selected.name}</strong><span>{selected.code ? `${selected.code} · ${selected.palette} · ` : ''}{selected.hex}</span></div></div>}

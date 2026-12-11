@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brushMask, photoSize, recolourPhoto, recolourWalls, wallReference } from '../src/painting/photo.js';
+import { paintPalettes } from '../src/painting/palette.js';
 import { refineWallMask, wallScores } from '../src/painting/wall-mask.js';
 import { coveredWalls, lassoWall } from '../src/painting/wall-regions.js';
+
+test('the complete shade book retains every colour family and the supplied codes and sRGB values', () => {
+  const book = paintPalettes.find(palette => palette.id === 'complete-shade-book');
+  assert.deepEqual(Object.fromEntries(book.groups.map(group => [group.name, group.shades.length])), {
+    Blue: 167, Brown: 339, Green: 592, Grey: 174, 'Off-White': 136, Orange: 135,
+    Pink: 227, Purple: 245, Red: 61, White: 13, Yellow: 135,
+  });
+  const shades = book.groups.flatMap(group => group.shades);
+  assert.equal(new Set(shades.map(shade => shade.code)).size, 2224);
+  assert.ok(shades.every(shade => /^#[0-9A-F]{6}$/.test(shade.hex)));
+  assert.deepEqual(shades.find(shade => shade.code === '0U29'), {
+    id: 'complete-shade-book/Blue/0U29/Armada', name: 'Armada', code: '0U29',
+    hex: '#35485A', palette: 'Complete Shade Book',
+  });
+  assert.equal(shades.find(shade => shade.code === '7358').hex, '#238CB0');
+  assert.equal(paintPalettes.find(palette => palette.id === 'royale').groups
+    .flatMap(group => group.shades).find(shade => shade.code === '7358').hex, '#2386B2');
+});
 
 test('recolouring preserves pixels outside the mask and keeps the direction of the wall lighting', () => {
   const original = [100, 100, 100, 255, 200, 200, 200, 255, 18, 40, 90, 121];

@@ -1,6 +1,8 @@
+import { completeShadeBook } from './complete-shade-book.js';
+
 // Shade names, codes and groups come from the supplied shade cards.
 // Apcolite (pages 2–6), Ace + Apex (pages 2–4, 6), and Royale (pages 4–6).
-// The sRGB values are sampled from the solid PDF swatches for on-screen previews.
+// Product-card colours are sampled from PDF swatches. The complete book supplies its sRGB values.
 const shadeCards = [
   ['apcolite', 'Apcolite', [
     ['Whites & neutrals', [
@@ -355,6 +357,7 @@ const shadeCards = [
       ['Crisp Lettuce', '7665', '#B8DDB2'],
     ]],
   ]],
+  ['complete-shade-book', 'Complete Shade Book', completeShadeBook],
 ];
 
 export const paintPalettes = shadeCards.map(([id, name, groups]) => ({
