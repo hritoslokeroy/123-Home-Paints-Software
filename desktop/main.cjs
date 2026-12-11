@@ -154,6 +154,33 @@ function registerRecoveryFiles() {
   }
 }
 
+const closingWindows = new Map();
+
+function waitForProjectSaves(window) {
+  let canClose = false;
+  let timer;
+  window.on('close', event => {
+    const contents = window.webContents;
+    if (canClose || contents.isCrashed() || contents.getURL() !== appUrl) return;
+    event.preventDefault();
+    if (closingWindows.has(window)) return;
+    const finish = (saved = true) => {
+      clearTimeout(timer);
+      closingWindows.delete(window);
+      if (!saved) return;
+      canClose = true;
+      window.close();
+    };
+    closingWindows.set(window, finish);
+    timer = setTimeout(finish, 10000);
+    contents.send('visualizer:flush-project-saves');
+  });
+  window.on('closed', () => {
+    clearTimeout(timer);
+    closingWindows.delete(window);
+  });
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1440,
@@ -173,6 +200,7 @@ function createWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  waitForProjectSaves(window);
   window.once('ready-to-show', () => window.show());
   window.loadURL(appUrl).catch(error => {
     if (window.isDestroyed()) return;
@@ -201,6 +229,11 @@ if (!app.requestSingleInstanceLock()) {
     runtime.setPermissionCheckHandler(() => false);
     registerFileDialogs();
     registerRecoveryFiles();
+    ipcMain.on('visualizer:project-saves-finished', (event, saved) => {
+      if (event.senderFrame === event.sender.mainFrame && event.senderFrame?.url === appUrl) {
+        closingWindows.get(BrowserWindow.fromWebContents(event.sender))?.(saved === true);
+      }
+    });
     ipcMain.handle('visualizer:software-graphics', async event => {
       trustedWindow(event);
       if (softwareGraphics) return;

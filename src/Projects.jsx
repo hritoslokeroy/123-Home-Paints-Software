@@ -128,8 +128,8 @@ export function Projects({ projects, savedProjects, open, create, duplicate, con
           <div className="project-card-footer">
             <span>{savedProjects.get(project.id) !== project ? 'Unsaved' : `${(project.room.width * project.room.depth / 1e6).toFixed(1)} m²`}</span>
             <div className="project-card-actions">
-              <button type="button" className="button secondary project-duplicate" title="Duplicate project" aria-label={`Duplicate ${project.name}`} onClick={() => {
-                const copy = duplicate(project);
+              <button type="button" className="button secondary project-duplicate" title="Duplicate project" aria-label={`Duplicate ${project.name}`} onClick={async () => {
+                const copy = await duplicate(project);
                 if (copy && !matches(copy)) setQuery('');
               }}><Copy size={14} /> Duplicate</button>
               <button type="button" className="icon-button" title="Export project" aria-label={`Export ${project.name}`} onClick={() => exportFile(project)}>

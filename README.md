@@ -34,7 +34,9 @@ Select room elements in the viewport or through **Select room element** in eithe
 
 Open **Wall editor** from Room Setup or Kitchen & Furniture. Select a wall in the 2D elevation and set where the tile coverage starts, how far it goes up the wall, and the width, height, and depth of each tile. Choose a layout, texture, and color, then **Apply to wall**.
 
-Projects save automatically on the computer. Use the download icon on a project card to export a `.123hv` file, or choose **Open project file** to import one. Use the same steps to transfer a design from the browser edition. Save any renders you want to transfer as PNGs.
+**AutoSave** saves the project on this computer. With **AutoSave** off, press **Ctrl+S** or choose **Save project**. A save includes the undo and redo history so **Ctrl+Z** can go back to the first recorded edit after you reopen the project. Projects saved before version 1.26 start their history from the saved version they open with.
+
+Use the download icon on a project card to export a `.123hv` design, or choose **Open project file** to import one. Use the same steps to transfer a design from the browser edition. Imported files and copies opened through **Recover files** start their own edit history. Save any renders you want to transfer as PNGs.
 
 ## Design, render, and export
 

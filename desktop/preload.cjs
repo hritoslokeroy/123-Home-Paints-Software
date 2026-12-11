@@ -1,5 +1,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+let flushProjectSaves;
+ipcRenderer.on('visualizer:flush-project-saves', async () => {
+  let finished = false;
+  try { await flushProjectSaves?.(); finished = true; }
+  catch { /* Leave the project open so the renderer can show the save error. */ }
+  ipcRenderer.send('visualizer:project-saves-finished', finished);
+});
+
 contextBridge.exposeInMainWorld('visualizerDesktop', {
   openProject: () => ipcRenderer.invoke('visualizer:open-project'),
   saveFile: (kind, name, content) => ipcRenderer.invoke('visualizer:save-file', kind, name, content),
@@ -7,6 +15,10 @@ contextBridge.exposeInMainWorld('visualizerDesktop', {
   listRecoveryFiles: id => ipcRenderer.invoke('visualizer:recovery-list', id),
   readRecoveryFile: (id, filename) => ipcRenderer.invoke('visualizer:recovery-read', id, filename),
   deleteRecoveryFiles: id => ipcRenderer.invoke('visualizer:recovery-delete', id),
+  onBeforeClose: callback => {
+    flushProjectSaves = callback;
+    return () => { if (flushProjectSaves === callback) flushProjectSaves = undefined; };
+  },
   enableSoftwareGraphics: () => ipcRenderer.invoke('visualizer:software-graphics'),
   softwareGraphics: process.argv.includes('--visualizer-software-graphics'),
 });

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
+import { restoreBrowserSaves, stageBrowserSave } from './browser-project-saves';
 import { cabinetParts, changeCabinetPart, changeFrontAppearance, hasCabinetParts } from './cabinet-parts';
 import { supportsCabinetInterior } from './cabinet-interior';
 import { upperHandleOptions } from './cabinet-options';
@@ -29,6 +30,7 @@ import { RoomWindowControls } from './RoomWindowControls';
 import { UniversalParameters } from './UniversalParameters';
 import { WallWorkspace } from './WallWorkspace';
 import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializeProject } from './project-file';
+import { applyProjectChanges, commitProjectChanges, loadProjectLibrary, ProjectSaveConflict, readProjectHistory } from './project-storage';
 import { fittedWindow, isWallKind, perimeterRun, perimeterWalls, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows, rotateRoomWindow, sameWallGeometry } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
 import { renderDataUrl, renderOnCpu } from './render/job';
@@ -47,6 +49,7 @@ const storageKey = '123-home-visualizer:projects:v1';
 const autoSaveKey = '123-home-visualizer:autosave';
 const desktop = window.visualizerDesktop;
 const storageUnavailable = desktop ? 'Local project storage is unavailable.' : 'Browser storage is unavailable.';
+const projectSaveError = error => error instanceof ProjectSaveConflict ? error.message : storageUnavailable;
 const outputTypes = {
   project: ['123hv', 'application/json'],
   csv: ['csv', 'text/csv;charset=utf-8'],
@@ -66,7 +69,7 @@ const noHistory = { past: [], future: [] };
 const wallsLockedMessage = 'Wall geometry is locked here. Open Room setup to edit walls.';
 const fileSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
 
-function loadProjects() {
+function loadLegacyProjects() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(saved?.projects)) return saved;
@@ -233,11 +236,16 @@ function Inspector({ project, item, select, updateItem, updateRoom, toggleStagin
   </aside>;
 }
 
-function App() {
-  const [library, setLibrary] = useState(loadProjects);
+function App({ initialLibrary, storageFailed }) {
+  const [library, setLibrary] = useState(initialLibrary);
   const libraryRef = useRef(library);
   const [savedLibrary, setSavedLibrary] = useState(library);
   const savedLibraryRef = useRef(savedLibrary);
+  const saveQueue = useRef(Promise.resolve());
+  const savedHistories = useRef(new Map());
+  const savingProjects = useRef([]);
+  const openRequest = useRef(0);
+  const deletingProject = useRef(null);
   const project = activeProject(library);
   const projectRef = useRef(project);
   const [autoSave, setAutoSave] = useState(loadAutoSave);
@@ -277,7 +285,7 @@ function App() {
   const [angle, setAngle] = useState('Current view');
   const [renderProgress, setRenderProgress] = useState(null);
   const [renderError, setRenderError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(storageFailed ? storageUnavailable : '');
   const [cutFilter, setCutFilter] = useState('all');
   const [modelLibrary, setModelLibrary] = useState(loadModelLibrary);
   const modelLibraryRef = useRef(modelLibrary);
@@ -291,7 +299,8 @@ function App() {
   const projectsPage = section === 'Projects';
   const history = histories.current.get(project?.id) ?? noHistory;
   const savedProjects = useMemo(() => new Map(savedLibrary.projects.map(entry => [entry.id, entry])), [savedLibrary.projects]);
-  const dirty = savedProjects.get(project?.id) !== project;
+  const dirty = savedProjects.get(project?.id) !== project
+    || (histories.current.has(project?.id) && history.version !== savedLibrary.historyVersions.get(project.id));
   const roomSetup = section === 'Room';
   const drawingOpen = section === 'Wall' || section === 'Build' || section === 'Interior';
   const kitchen = !projectsPage && !roomSetup;
@@ -351,15 +360,16 @@ function App() {
   }, [cabinetAction, section, tool, item]);
 
   useEffect(() => {
-    try {
-      if (autoSaveRef.current && !localStorage.getItem(storageKey)) localStorage.setItem(storageKey, JSON.stringify(library));
-    } catch { /* The current project is still available in memory. */ }
-    function saveOnClose() {
-      if (!autoSaveRef.current) return;
-      try { localStorage.setItem(storageKey, JSON.stringify(libraryRef.current)); }
-      catch { /* Explicit and automatic saves report storage failures. */ }
+    function flushAutosave() {
+      return autoSaveProjects().catch(error => { notify(projectSaveError(error)); throw error; });
     }
-    window.addEventListener('pagehide', saveOnClose);
+    function saveBeforeHide(event) {
+      if (!desktop && autoSaveRef.current && !storageFailed && event.type === 'pagehide') preserveBrowserSaves();
+      if (event.type === 'pagehide' || document.hidden) flushAutosave().catch(() => {});
+    }
+    const unregisterClose = desktop?.onBeforeClose?.(flushAutosave);
+    document.addEventListener('visibilitychange', saveBeforeHide);
+    window.addEventListener('pagehide', saveBeforeHide);
     let active = true;
     loadRenders().then(images => {
       if (active) setRenders(existing => {
@@ -369,7 +379,9 @@ function App() {
     }).catch(() => {});
     return () => {
       active = false;
-      window.removeEventListener('pagehide', saveOnClose);
+      unregisterClose?.();
+      document.removeEventListener('visibilitychange', saveBeforeHide);
+      window.removeEventListener('pagehide', saveBeforeHide);
       for (const pending of recoveryTimers.current.values()) clearInterval(pending.timer);
       recoveryTimers.current.clear();
     };
@@ -380,16 +392,13 @@ function App() {
   }, [cutFilter, items]);
 
   useEffect(() => {
-    const changed = library.active !== savedLibrary.active || library.projects.length !== savedProjects.size
-      || library.projects.some(entry => savedProjects.get(entry.id) !== entry);
+    const changed = library.active !== savedLibrary.active
+      || library.projects.some(entry => projectChanged(entry, savedProjects, savedLibrary.historyVersions));
     if (!autoSave || !changed) return;
-    const timeout = setTimeout(() => {
-      if (!autoSaveRef.current) return;
-      try { persistProjects(libraryRef.current); }
-      catch { notify(storageUnavailable); }
-    }, 850);
+    const persist = () => autoSaveProjects().catch(error => notify(projectSaveError(error)));
+    const timeout = setTimeout(persist, 850);
     return () => clearTimeout(timeout);
-  }, [library, savedLibrary.active, savedProjects, autoSave]);
+  }, [library, savedLibrary, savedProjects, autoSave]);
 
   function notify(message) {
     clearTimeout(noticeTimer.current);
@@ -438,18 +447,65 @@ function App() {
     setLibrary(next);
   }
 
-  function persistProjects(next) {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+  function enqueueSave(operation) {
+    const job = saveQueue.current.then(operation);
+    saveQueue.current = job.catch(() => {});
+    return job;
+  }
+
+  async function persistProjects(changeSet) {
+    if (storageFailed) throw new Error(storageUnavailable);
+    const saved = savedLibraryRef.current;
+    const ids = changeSet.remove ? [changeSet.remove] : (changeSet.changes ?? []).map(({ project }) => project.id);
+    const savedIds = new Set(saved.projects.map(project => project.id));
+    const expected = ids.map(id => ({ id, exists: savedIds.has(id), version: saved.historyVersions.get(id) }));
+    if (!desktop) savingProjects.current = changeSet.changes ?? [];
+    try { await commitProjectChanges(changeSet, expected); }
+    finally { savingProjects.current = []; }
+    const next = applyProjectChanges(saved, changeSet);
+    if (!desktop) {
+      for (const { project, history } of changeSet.changes ?? []) savedHistories.current.set(project.id, history);
+      if (changeSet.remove) savedHistories.current.delete(changeSet.remove);
+    }
     savedLibraryRef.current = next;
     setSavedLibrary(next);
   }
 
-  function persistProject(entry, makeActive = false) {
-    const saved = savedLibraryRef.current;
-    const projects = saved.projects.some(project => project.id === entry.id)
-      ? saved.projects.map(project => project.id === entry.id ? entry : project)
-      : [...saved.projects, entry];
-    persistProjects({ active: makeActive ? entry.id : saved.active, projects });
+  function projectChanged(entry, savedProjects, versions) {
+    const history = histories.current.get(entry.id);
+    return savedProjects.get(entry.id) !== entry || (history && history.version !== versions.get(entry.id));
+  }
+
+  function captureProject(project) {
+    const { past, future, version } = histories.current.get(project.id) ?? noHistory;
+    return { project, history: { past: [...past], future: [...future], version } };
+  }
+
+  function preserveBrowserSaves() {
+    const current = libraryRef.current, saved = savedLibraryRef.current;
+    const projectsById = new Map(saved.projects.map(project => [project.id, project]));
+    for (const project of current.projects) {
+      if (project.id === deletingProject.current) continue;
+      if (!projectChanged(project, projectsById, saved.historyVersions)) continue;
+      const previous = projectsById.get(project.id);
+      const bases = [previous && { project: previous, history: savedHistories.current.get(project.id) ?? noHistory }];
+      const writing = savingProjects.current.find(record => record.project.id === project.id);
+      if (writing) bases.push(writing);
+      try { stageBrowserSave(captureProject(project), bases, current.active === project.id); }
+      catch { /* The browser may run out of space while closing. */ }
+    }
+  }
+
+  function autoSaveProjects() {
+    return enqueueSave(async () => {
+      if (!autoSaveRef.current) return;
+      const current = libraryRef.current, saved = savedLibraryRef.current;
+      const projectsById = new Map(saved.projects.map(project => [project.id, project]));
+      const changes = current.projects.filter(project => projectChanged(project, projectsById, saved.historyVersions)).map(captureProject);
+      if (changes.length || current.active !== saved.active) {
+        await persistProjects({ active: current.active, changes });
+      }
+    });
   }
 
   function toggleAutoSave() {
@@ -486,36 +542,46 @@ function App() {
     setRecoveryRevision(value => value + 1);
   }
 
-  function duplicateProject(project) {
-    const current = libraryRef.current;
-    const copy = copyProject(project, current.projects);
-    try { persistProject(copy); }
-    catch {
-      notify(storageUnavailable);
+  async function duplicateProject(project) {
+    try {
+      return await enqueueSave(async () => {
+        const copy = copyProject(project, libraryRef.current.projects);
+        await persistProjects({ changes: [captureProject(copy)] });
+        const current = libraryRef.current;
+        updateLibrary({ ...current, projects: [...current.projects, copy] });
+        notify(`Created ${copy.name}.`);
+        return copy;
+      });
+    }
+    catch (error) {
+      notify(projectSaveError(error));
       return null;
     }
-    updateLibrary({ ...current, projects: [...current.projects, copy] });
-    notify(`Created ${copy.name}.`);
-    return copy;
   }
 
-  function deleteProject() {
+  async function deleteProject() {
     const { id, name } = projectDeletion;
-    const current = libraryRef.current;
-    const withoutProject = library => {
-      const projects = library.projects.filter(entry => entry.id !== id);
-      return { active: library.active === id ? projects[0]?.id ?? null : library.active, projects };
-    };
-    try { persistProjects(withoutProject(savedLibraryRef.current)); }
-    catch {
-      setProjectDeletion({ id, name, error: storageUnavailable });
-      return;
+    if (deletingProject.current) return;
+    deletingProject.current = id;
+    setProjectDeletion({ id, name, busy: true });
+    try {
+      await enqueueSave(async () => {
+        await persistProjects({ remove: id });
+        const current = libraryRef.current;
+        const projects = current.projects.filter(entry => entry.id !== id);
+        updateLibrary({ active: current.active === id ? projects[0]?.id ?? null : current.active, projects });
+        histories.current.delete(id);
+        if (current.active === id) setShownRender(null);
+      });
     }
-    updateLibrary(withoutProject(current));
-    histories.current.delete(id);
+    catch (error) {
+      setProjectDeletion({ id, name, error: projectSaveError(error) });
+      return;
+    } finally {
+      deletingProject.current = null;
+    }
     setProjectDeletion(null);
     setRenders(entries => entries.filter(image => image.project !== id));
-    if (current.active === id) setShownRender(null);
     notify(`Deleted ${name}.`);
     deleteProjectRenders(id).catch(() => notify('Project deleted. Its saved renders could not be removed.'));
     removeProjectRecovery(id).catch(() => notify('Project deleted. Its recovery files could not be removed.'));
@@ -535,6 +601,7 @@ function App() {
     const stack = histories.current.get(current.id) ?? { past: [], future: [] };
     stack.past.push(current);
     stack.future.length = 0;
+    stack.version = crypto.randomUUID();
     histories.current.set(current.id, stack);
     replaceWorkingProject(next);
     return true;
@@ -560,20 +627,22 @@ function App() {
     }
     stack[from].pop();
     stack[to].push(current);
+    stack.version = crypto.randomUUID();
     replaceWorkingProject(next);
   }
 
   const undo = () => moveInHistory('past', 'future');
   const redo = () => moveInHistory('future', 'past');
 
-  function save() {
+  async function save() {
     const current = projectRef.current;
     if (!current) return;
+    const record = captureProject(current);
     try {
-      persistProject(current, true);
+      await enqueueSave(() => persistProjects({ active: current.id, changes: [record] }));
       notify(desktop ? 'Project saved on this computer.' : 'Project saved to this browser.');
-    } catch {
-      notify(storageUnavailable);
+    } catch (error) {
+      notify(projectSaveError(error));
     }
   }
 
@@ -932,8 +1001,22 @@ function App() {
     select(null);
   }
 
-  function openProject(entry, create = false) {
+  async function openProject(entry, create = false) {
+    const request = ++openRequest.current;
+    const version = savedLibraryRef.current.historyVersions.get(entry.id);
+    if (!create && version && !histories.current.has(entry.id)) {
+      try {
+        const history = await readProjectHistory(entry.id, version);
+        if (request !== openRequest.current) return;
+        histories.current.set(entry.id, history);
+        if (!desktop) savedHistories.current.set(entry.id, captureProject(entry).history);
+      } catch (error) {
+        if (request === openRequest.current) notify(error.message);
+        return;
+      }
+    }
     const current = libraryRef.current;
+    if (!create && !current.projects.some(project => project.id === entry.id)) return;
     updateLibrary({ active: entry.id, projects: create ? [...current.projects, entry] : current.projects });
     startRecovery(entry.id);
     setSelected(entry.items.find(entry => entry.type === 'island')?.id ?? null);
@@ -1264,8 +1347,8 @@ function App() {
         <p>Permanently delete <strong>{projectDeletion.name}</strong>, its saved renders, and its recovery files?</p>
         {projectDeletion.error && <p className="render-error" role="alert">{projectDeletion.error}</p>}
         <div className="modal-actions">
-          <button type="button" className="button secondary" autoFocus onClick={() => setProjectDeletion(null)}>Cancel</button>
-          <button type="button" className="button primary" onClick={deleteProject}><Trash2 size={16} /> Delete project</button>
+          <button type="button" className="button secondary" autoFocus disabled={projectDeletion.busy} onClick={() => setProjectDeletion(null)}>Cancel</button>
+          <button type="button" className="button primary" disabled={projectDeletion.busy} onClick={deleteProject}><Trash2 size={16} /> Delete project</button>
         </div>
       </div>
     </Modal>}
@@ -1329,4 +1412,9 @@ function App() {
   </>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+const root = createRoot(document.getElementById('root'));
+root.render(<div className="project-loading" role="status">Opening projects…</div>);
+loadProjectLibrary(loadLegacyProjects).then(
+  async library => root.render(<App initialLibrary={desktop ? library : await restoreBrowserSaves(library)} />),
+  () => root.render(<App initialLibrary={{ ...loadLegacyProjects(), historyVersions: new Map() }} storageFailed />),
+);
