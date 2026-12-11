@@ -48,47 +48,88 @@ function paintTones(hex, reference) {
 }
 
 export function recolourPhoto(rgba, width, height, mask, maskWidth, maskHeight, hex, reference) {
-  const tones = paintTones(hex, reference);
-  const sameSize = maskWidth === width && maskHeight === height;
-  const left = new Int32Array(width), right = new Int32Array(width), blendX = new Float32Array(width);
-  if (!sameSize) {
-    for (let x = 0; x < width; x++) {
-      const at = clamp((x + 0.5) * maskWidth / width - 0.5, 0, maskWidth - 1);
-      left[x] = Math.floor(at);
-      right[x] = Math.min(maskWidth - 1, left[x] + 1);
-      blendX[x] = at - left[x];
+  recolourWalls(rgba, width, height, mask, maskWidth, maskHeight, null, [hex], reference);
+}
+
+export function recolourWalls(rgba, width, height, mask, maskWidth, maskHeight, walls, shades, reference) {
+  const palettes = new Map();
+  const tables = shades.map(hex => {
+    if (!hex) return null;
+    if (!palettes.has(hex)) palettes.set(hex, paintTones(hex, reference));
+    return palettes.get(hex);
+  });
+  if (!palettes.size) return;
+
+  if (maskWidth === width && maskHeight === height) {
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      const tones = tables[walls?.[i] ?? 0];
+      if (tones) blendColour(rgba, i * 4, tones, mask[i] / 255);
     }
+    return;
+  }
+
+  const left = new Int32Array(width), right = new Int32Array(width), blendX = new Float32Array(width);
+  for (let x = 0; x < width; x++) {
+    const at = clamp((x + 0.5) * maskWidth / width - 0.5, 0, maskWidth - 1);
+    left[x] = Math.floor(at);
+    right[x] = Math.min(maskWidth - 1, left[x] + 1);
+    blendX[x] = at - left[x];
   }
   for (let y = 0; y < height; y++) {
     const at = clamp((y + 0.5) * maskHeight / height - 0.5, 0, maskHeight - 1);
-    const first = Math.floor(at), second = Math.min(maskHeight - 1, first + 1);
-    const blendY = at - first;
+    const row = Math.floor(at);
+    const top = row * maskWidth, bottom = Math.min(maskHeight - 1, row + 1) * maskWidth;
+    const blendY = at - row;
     for (let x = 0, i = y * width; x < width; x++, i++) {
-      let amount = mask[i];
-      if (!sameSize) {
-        const top = mask[first * maskWidth + left[x]] * (1 - blendX[x]) + mask[first * maskWidth + right[x]] * blendX[x];
-        const bottom = mask[second * maskWidth + left[x]] * (1 - blendX[x]) + mask[second * maskWidth + right[x]] * blendX[x];
-        amount = top * (1 - blendY) + bottom * blendY;
-      }
-      if (amount < 1) continue;
+      const tl = top + left[x], tr = top + right[x], bl = bottom + left[x], br = bottom + right[x];
+      const a = mask[tl] * (1 - blendX[x]) * (1 - blendY);
+      const b = mask[tr] * blendX[x] * (1 - blendY);
+      const c = mask[bl] * (1 - blendX[x]) * blendY;
+      const d = mask[br] * blendX[x] * blendY;
+      const coverage = a + b + c + d;
+      if (coverage < 1) continue;
+
       const p = i * 4;
+      if (!walls) {
+        if (tables[0]) blendColour(rgba, p, tables[0], coverage / 255);
+        continue;
+      }
+      const first = tables[walls[tl]], second = tables[walls[tr]], third = tables[walls[bl]], fourth = tables[walls[br]];
+      if (first === second && first === third && first === fourth) {
+        if (first) blendColour(rgba, p, first, coverage / 255);
+        continue;
+      }
+
       const tone = luma(rgba[p], rgba[p + 1], rgba[p + 2]) * 3;
-      for (let c = 0; c < 3; c++) rgba[p + c] += (tones[tone + c] - rgba[p + c]) * amount / 255;
+      // Blend each region's contribution against the original pixel at shared edges.
+      for (let channel = 0; channel < 3; channel++) {
+        const original = rgba[p + channel], shade = tone + channel;
+        const change = (first ? a * (first[shade] - original) : 0) + (second ? b * (second[shade] - original) : 0)
+          + (third ? c * (third[shade] - original) : 0) + (fourth ? d * (fourth[shade] - original) : 0);
+        rgba[p + channel] = original + change / 255;
+      }
     }
   }
 }
 
-export function showWallMask(rgba, mask) {
+function blendColour(rgba, p, tones, weight) {
+  const tone = luma(rgba[p], rgba[p + 1], rgba[p + 2]) * 3;
+  for (let c = 0; c < 3; c++) rgba[p + c] += (tones[tone + c] - rgba[p + c]) * weight;
+}
+
+export function showWallMask(rgba, mask, walls, selectedWall) {
   for (let i = 0; i < mask.length; i++) {
-    const alpha = mask[i] / 255 * 0.52;
+    const selected = !walls || walls[i] === selectedWall;
+    const alpha = mask[i] / 255 * (selected ? 0.52 : 0.31);
     const p = i * 4;
-    rgba[p] += (64 - rgba[p]) * alpha;
-    rgba[p + 1] += (218 - rgba[p + 1]) * alpha;
-    rgba[p + 2] += (174 - rgba[p + 2]) * alpha;
+    rgba[p] += ((selected ? 64 : 119) - rgba[p]) * alpha;
+    rgba[p + 1] += ((selected ? 218 : 141) - rgba[p + 1]) * alpha;
+    rgba[p + 2] += ((selected ? 174 : 196) - rgba[p + 2]) * alpha;
   }
 }
 
-export function brushMask(mask, width, height, from, to, radius, add) {
+export function brushMask(mask, width, height, from, to, radius, add, walls, selectedWall) {
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
   const steps = Math.max(1, Math.ceil(distance / (radius * 0.4)));
   for (let step = 0; step <= steps; step++) {
@@ -100,6 +141,10 @@ export function brushMask(mask, width, height, from, to, radius, add) {
       for (let x = x0; x <= x1; x++) {
         const coverage = clamp((radius - Math.hypot(x - cx, y - cy)) / Math.max(1.2, radius * 0.12), 0, 1);
         const at = y * width + x;
+        if (walls && walls[at] !== selectedWall) {
+          if (!add || mask[at] || !coverage) continue;
+          walls[at] = selectedWall;
+        }
         mask[at] = add ? Math.max(mask[at], coverage * 255) : Math.min(mask[at], (1 - coverage) * 255);
       }
     }

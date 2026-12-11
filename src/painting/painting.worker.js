@@ -1,6 +1,6 @@
 import { loadAndCompile, loadLiteRt, Tensor } from '@litertjs/core';
 import modelUrl from './wall-detector.tflite?url';
-import { inferenceSize, maxPhotoPixels, photoSize, recolourPhoto } from './photo.js';
+import { inferenceSize, maxPhotoPixels, photoSize, recolourWalls } from './photo.js';
 import { refineWallMask, wallScores } from './wall-mask.js';
 
 let activeId = 0;
@@ -97,7 +97,8 @@ self.onmessage = async ({ data }) => {
     } else if (id === activeId && photo && type === 'export') {
       const { bitmap, previewWidth, previewHeight } = photo;
       const { canvas, ctx, pixels } = getPixels(bitmap, bitmap.width, bitmap.height);
-      recolourPhoto(pixels.data, bitmap.width, bitmap.height, data.mask, previewWidth, previewHeight, data.hex, data.reference);
+      recolourWalls(pixels.data, bitmap.width, bitmap.height, data.mask, previewWidth, previewHeight,
+        data.walls, data.shades, data.reference);
       ctx.putImageData(pixels, 0, 0);
       const blob = await canvas.convertToBlob({ type: 'image/png' });
       if (id === activeId) self.postMessage({ type: 'export', id, blob });

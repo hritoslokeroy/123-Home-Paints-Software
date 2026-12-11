@@ -64,6 +64,8 @@
 .paint-swatch-code { margin-inline: 2px; color: var(--paint-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.05; }
 .paint-no-colours { color: var(--paint-muted); font-size: 13px; margin: 0; }
 .paint-library-foot { border-top: 1px solid #eaf0f7; padding: 12px 16px 15px; display: grid; gap: 10px; }
+.paint-colour-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.paint-clear { min-height: 27px; padding: 0 7px; font-size: 11px; }
 .paint-selected { display: flex; align-items: center; gap: 10px; border: 1px solid var(--paint-line); background: #f8fafd; padding: 8px; border-radius: 9px; }
 .paint-selected-chip { height: 36px; flex: 0 0 36px; border-radius: 6px; border: 1px solid #29375218; }
 .paint-selected strong, .paint-selected div span { display: block; }
@@ -92,10 +94,20 @@
 .paint-modes button { min-height: 27px; padding: 0 9px; border-radius: 5px; color: #5b6a86; background: transparent; font-size: 11px; font-weight: 720; }
 .paint-modes button[aria-pressed="true"] { color: #29478e; background: #fff; box-shadow: 0 1px 3px #293e691a; }
 .paint-modes button:disabled { opacity: .45; }
+.paint-walls { display: flex; align-items: center; gap: 10px; min-height: 41px; padding: 4px 12px; border-bottom: 1px solid var(--paint-line); }
+.paint-walls > span { font-size: 11px; font-weight: 750; color: var(--paint-muted); }
+.paint-wall-list { display: flex; min-width: 0; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
+.paint-wall-chip { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 26px; padding: 3px 8px;
+  border-radius: 6px; border: 1px solid var(--paint-line); background: #f8fafd; color: #536180; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.paint-wall-chip:hover, .paint-wall-chip[aria-pressed="true"] { color: #254792; border-color: #adbee9; background: #e8efff; }
+.paint-wall-chip-colour { flex: 0 0 13px; height: 13px; border-radius: 3px; border: 1px solid #52639251; background: #fff; }
 .paint-stage { flex: 1; min-height: 0; position: relative; container-type: size; display: grid; place-items: center; padding: 16px; background: #e9eef7; }
 .paint-photo { position: relative; width: min(100cqw, calc(100cqh * var(--photo-ratio))); aspect-ratio: var(--photo-ratio); background: #e9eaf2; border-radius: 6px; overflow: hidden; box-shadow: 0 4px 18px #33436728; }
 .paint-photo canvas { width: 100%; height: 100%; position: absolute; inset: 0; }
 .paint-photo-brush { cursor: crosshair; touch-action: none; }
+.paint-photo-select { cursor: pointer; }
+.paint-photo:focus-visible { outline: 2px solid var(--paint-accent); outline-offset: 2px; }
+.paint-lasso-canvas { pointer-events: none; }
 .paint-brush-cursor { pointer-events: none; position: absolute; transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #344775af; }
 .paint-compare-label { position: absolute; top: 11px; padding: 4px 8px; border-radius: 5px; color: #fff; background: #202b42b4; font-size: 11px; font-weight: 760; pointer-events: none; }
 .paint-compare-label.original { left: 11px; }
@@ -111,6 +123,9 @@
 .paint-detection svg { color: #3a7467; }
 .paint-brush-size { display: flex; align-items: center; gap: 6px; color: #516583; font-size: 11px; }
 .paint-brush-size input { width: 72px; accent-color: #3456ab; }
+.paint-lasso-actions { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-top: 1px solid var(--paint-line); background: #f5f8ff; }
+.paint-lasso-actions p { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; color: #536784; }
+.paint-lasso-actions .paint-button { min-height: 29px; padding-inline: 8px; font-size: 11px; }
 .paint-drop-state { position: absolute; inset: 8px; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 9px; border-radius: 12px; border: 2px dashed #5279d3; color: #294b98; background: #eef4ffe8; pointer-events: none; font-size: 16px; font-weight: 800; }
 .paint-notice { padding: 8px 13px; color: #4c607e; background: #f7faff; border-top: 1px solid var(--paint-line); font-size: 12px; line-height: 1.4; }
 .paint-spinner { animation: paint-spin 1s linear infinite; }

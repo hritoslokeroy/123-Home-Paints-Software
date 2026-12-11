@@ -6,9 +6,11 @@ An offline desktop editor for kitchen and interior design. The starter project, 
 
 Open **Painting** from the project dashboard or the kitchen editor. Drop a JPG, PNG or WebP room photo into the workspace, choose **Open photo**, or try the included demo. Wall detection starts automatically using a bundled DeepLabV3+ model on the CPU.
 
+After detection, choose **Polygon lasso** and click around the wall you want to separate. Click the first point, press **Enter**, or choose **Separate wall** to close the outline. The outline selects only detected wall pixels. Repeat for each wall, then select a wall in the photo or from the **Walls** row to apply its own shade.
+
 In **Shade Code**, choose **Apcolite**, **Ace / Apex**, or **Royale** and search by shade name or code. The on-screen swatches use colours sampled from the supplied shade cards. You can also enter a custom colour.
 
-The preview keeps the photograph’s light, shadows, and texture. Use **Compare** to slide between the original and the painted photo. Turn on **Mask** to see the areas that will be repainted. Use the **Add** and **Erase** brushes to adjust the area, and **Undo mask stroke** to step back.
+The preview keeps the photograph’s light, shadows, and texture. Use **Compare** to slide between the original and the painted photo. Turn on **Mask** to see the areas that will be repainted. Use **Add** or **Erase** to refine the selected wall, and **Ctrl+Z** to undo painting edits.
 
 Choose **Export PNG** to save the edited image at the original pixel dimensions. Painting runs locally and supports input files up to 40 MB and 30 megapixels.
 
