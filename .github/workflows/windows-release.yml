@@ -17,14 +17,30 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v5
+        id: deps
         with:
           path: native/deps
           key: cycles-deps-windows-x64-${{ hashFiles('native/dependencies.py') }}
       - name: Prepare Cycles dependencies
         run: python -u native/dependencies.py
+      - uses: actions/cache/save@v5
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: native/deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build native Cycles
-        run: python -u native/build.py
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'cycles-build.log'
+          python -u native/build.py 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            $errors = Get-Content $log | Where-Object { $_ -match 'fatal|error|exception|failed|missing|not found' } | Select-Object -First 12
+            $tail = Get-Content $log | Select-Object -Last 32
+            $summary = ($errors + $tail) -join ' | '
+            Write-Output "::error::Cycles build failed. $($summary.Replace('%', '%25'))"
+            exit 1
+          }
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

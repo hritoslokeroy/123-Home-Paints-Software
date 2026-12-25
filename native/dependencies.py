@@ -1,7 +1,6 @@
 """Fetch the Windows build inputs. The finished application does not need a network."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
