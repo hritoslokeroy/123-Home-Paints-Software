@@ -18,7 +18,7 @@ Choose **Export PNG** to save the edited image at the original pixel dimensions.
 
 The Windows x64 installer includes the desktop runtime, editor, and model library for offline use. [Download the Windows installer](https://github.com/hritoslokeroy/123-Home-Paints-Software/releases/latest)
 
-Run the downloaded setup program and choose an installation folder. At the **Serial key** screen, type or paste the key supplied separately. Setup checks the key offline before installing. Open **123 Home Visualizer** from the Start menu or desktop shortcut. If the graphics driver cannot open the viewport, select **Restart with software 3D** from the viewport message.
+Run the downloaded setup program and choose an installation folder. Open **123 Home Visualizer** from the Start menu or desktop shortcut. If the graphics driver cannot open the viewport, select **Restart with software 3D** from the viewport message.
 
 The current build is unsigned, so Windows may display an unknown publisher prompt. The app stores its project library and render gallery under `%APPDATA%\123 Home Visualizer` for the current Windows account.
 
@@ -98,4 +98,4 @@ npm run package:win
 
 `npm run desktop` builds and opens the app in Electron. `npm run package:win` builds the full Windows x64 NSIS installer in `release/`. The build runs on Windows, or on Linux x64 with Wine and a graphical display (including Xvfb). `npm run dev` starts the browser edition for UI development.
 
-`desktop/windows/installer.nsh` embeds the SHA-256 digest of the uppercase serial with spaces and hyphens removed, encoded as UTF-16LE. For unattended installation, supply a valid key in the installer process environment as `VISUALIZER_INSTALLER_SERIAL` and use `/S`.
+For unattended installation, run the installer with `/S`.

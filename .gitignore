@@ -2,3 +2,6 @@ node_modules/
 dist/
 release/
 .vite/
+native/build/
+native/runtime/
+native/deps/
