@@ -18,20 +18,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: actions/cache/restore@v5
+        id: runtime
+        with:
+          path: native/runtime
+          key: cycles-v1-windows-x64-${{ hashFiles('native/*.zip', 'native/*.cpp', 'native/*.py') }}
+      - uses: actions/cache/restore@v5
+        if: steps.runtime.outputs.cache-hit != 'true'
         id: deps
         with:
           path: native/deps
           key: cycles-deps-windows-x64-${{ hashFiles('native/dependencies.py') }}
       - name: Prepare Cycles dependencies
+        if: steps.runtime.outputs.cache-hit != 'true'
         run: python -u native/dependencies.py
       - uses: actions/cache/save@v5
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.runtime.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
         with:
           path: native/deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build native Cycles
+        if: steps.runtime.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual C++ x64 tools are missing.' }
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           $log = Join-Path $env:RUNNER_TEMP 'cycles-build.log'
           python -u native/build.py 2>&1 | Tee-Object -FilePath $log
           if ($LASTEXITCODE -ne 0) {
@@ -41,6 +53,11 @@ jobs:
             Write-Output "::error::Cycles build failed. $($summary.Replace('%', '%25'))"
             exit 1
           }
+      - uses: actions/cache/save@v5
+        if: steps.runtime.outputs.cache-hit != 'true'
+        with:
+          path: native/runtime
+          key: ${{ steps.runtime.outputs.cache-primary-key }}
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
