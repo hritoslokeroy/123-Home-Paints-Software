@@ -17,7 +17,7 @@ if not (SOURCE / "CMakeLists.txt").exists():
     with zipfile.ZipFile(ARCHIVE) as z:
         z.extractall(SOURCE.parent)
 shutil.copyfile(ROOT / "visualizer.cpp", SOURCE / "src/app/cycles_standalone.cpp")
-options = ["-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={OUTPUT}"]
+options = ["-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={OUTPUT.as_posix()}"]
 disable = "USD HYDRA_RENDER_DELEGATE ALEMBIC OSL OPENSUBDIV OPENVDB NANOVDB DEVICE_OPTIX"
 options.extend(f"-DWITH_CYCLES_{name}=OFF" for name in disable.split())
 if os.name == "nt":
@@ -27,7 +27,7 @@ if os.name == "nt":
     get_cuda()
     shutil.copytree(DEPS / "windows_x64", SOURCE / "lib/windows_x64", dirs_exist_ok=True)
     options.extend(["-G", "Ninja", "-DWITH_CYCLES_DEVICE_HIP=OFF",
-                    f"-DCUDA_TOOLKIT_ROOT_DIR={DEPS / 'cuda'}", "-DWITH_CYCLES_CUDA_BINARIES=ON",
+                    f"-DCUDA_TOOLKIT_ROOT_DIR={(DEPS / 'cuda').as_posix()}", "-DWITH_CYCLES_CUDA_BINARIES=ON",
                     "-DCUDA_NVCC_FLAGS=-allow-unsupported-compiler",
                     "-DCYCLES_CUDA_BINARIES_ARCH=compute_50;compute_75"])
 else:
