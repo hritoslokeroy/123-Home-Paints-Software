@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   publish:
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -21,7 +21,7 @@ jobs:
         id: runtime
         with:
           path: native/runtime
-          key: cycles-v1-windows-x64-${{ hashFiles('native/*.zip', 'native/*.cpp', 'native/*.py') }}
+          key: cycles-v1-vs2022-x64-${{ hashFiles('native/*.zip', 'native/*.cpp', 'native/*.py') }}
       - uses: actions/cache/restore@v5
         if: steps.runtime.outputs.cache-hit != 'true'
         id: deps
