@@ -31,9 +31,13 @@ async function checkDesktop() {
     await page.locator('.render-hint').filter({ hasNotText: 'Checking' }).waitFor();
     const info = await page.evaluate(() => window.visualizerDesktop.cyclesDevices());
     assert.equal(await device.inputValue(), 'cpu');
-    assert.equal(await device.locator('[value="hybrid"]').isDisabled(), !info.gpu);
+    // isDisabled() follows the enclosing label to its select. Inspect the option itself.
+    const hybrid = device.locator('option[value="hybrid"]');
+    assert.equal(await hybrid.evaluate(option => option.disabled), !info.gpu);
     await button('Create render').click();
-    await page.getByText('Cycles · CPU', { exact: true }).waitFor();
+    await page.locator('.render-progress [role="status"], .render-error').filter({ hasNotText: 'Preparing scene' }).waitFor();
+    if (await page.locator('.render-error').count()) throw new Error(await page.locator('.render-error').innerText());
+    assert.match(await page.locator('.render-progress').innerText(), /Cycles · CPU/);
     await button('Cancel render').click();
     await button('Create render').click();
     await page.locator('.render-preview img, .render-error').first().waitFor({ timeout: 180000 });
