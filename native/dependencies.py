@@ -13,7 +13,7 @@ DEPS = Path(__file__).resolve().parent / "deps"
 CYCLES_REV = "7c48cb71e997a022595910549ab6c5a8bb6c0e8d"
 BLENDER = "https://projects.blender.org/blender"
 CUDA = "https://developer.download.nvidia.com/compute/cuda/redist/"
-MODULES = "aom embree fmt imath jpeg opencolorio openexr openimagedenoise openimageio openjph pugixml tbb zlib zstd"
+MODULES = "aom embree fmt imath jpeg opencolorio openexr openimagedenoise openimageio openjph pthreads pugixml tbb zlib zstd"
 
 
 def git(folder, *args):

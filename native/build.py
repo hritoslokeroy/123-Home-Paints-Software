@@ -37,5 +37,14 @@ subprocess.run(["cmake", "--build", BUILD, "--config", "Release", "--parallel", 
 subprocess.run(["cmake", "--install", BUILD, "--config", "Release"], check=True)
 for name in ("LICENSE", "AUTHORS"):
     shutil.copyfile(SOURCE / name, OUTPUT / f"CYCLES-{name}.txt")
-if os.name == "nt" and not (OUTPUT / "lib/kernel_compute_75.ptx.zst").is_file():
-    raise RuntimeError("The CUDA kernel was not compiled")
+if os.name == "nt":
+    for arch in ("50", "75"):
+        if not (OUTPUT / f"lib/kernel_compute_{arch}.ptx.zst").is_file():
+            raise RuntimeError(f"The compute_{arch} CUDA kernel was not compiled")
+    libs = DEPS / "windows_x64"
+    for path in libs.rglob("*"):
+        if path.is_file() and path.name.lower().startswith(("license", "copying", "notice", "copyright")):
+            destination = OUTPUT / "licenses" / path.relative_to(libs)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+    subprocess.run([OUTPUT / "cycles.exe", "--devices"], check=True, timeout=60)
