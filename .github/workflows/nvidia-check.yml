@@ -1,0 +1,63 @@
+name: Publish the Cycles NVIDIA check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      TAG: v1.29.0
+      INSTALLER: 123-Home-Visualizer-Setup-1.29.0-x64.exe
+      PACKAGE: 123-Home-Visualizer-1.29.0-NVIDIA-Test.zip
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Test and build the hardware checker
+        working-directory: tools/nvidia-check/source
+        run: |
+          go test -buildvcs=false -v .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -buildvcs=false -trimpath -ldflags="-s -w" -o ../Check-Cycles.exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$(go env GOROOT)/LICENSE" ../GO-LICENSE.txt
+      - name: Get the exact Cycles runtime from the published installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:TAG --pattern $env:INSTALLER --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = (Get-Item $env:INSTALLER).FullName
+          if ((Get-FileHash $setup).Hash -ne "90581605c913bd3a112927947b8a4ba9c7ba526da97248b6fb5fe58e2f266be9") {
+            throw "The public installer changed."
+          }
+          $app = Join-Path $env:RUNNER_TEMP 'visualizer'
+          $process = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$app" -Wait -PassThru
+          if ($process.ExitCode) { throw "Setup failed." }
+          New-Item -ItemType Directory tools/nvidia-check/resources
+          Copy-Item "$app/resources/cycles" tools/nvidia-check/resources/cycles -Recurse
+      - name: Package and verify that a CPU-only machine cannot pass
+        run: |
+          python -m zipfile -c $env:PACKAGE tools/nvidia-check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = Join-Path $env:RUNNER_TEMP 'extracted'
+          Expand-Archive $env:PACKAGE $dir
+          $tool = Join-Path $dir 'nvidia-check'
+          $result = Start-Process -FilePath "$tool/Check-Cycles.exe" -ArgumentList '--batch' -Wait -PassThru
+          $report = Get-Content "$tool/Cycles-results-*/Report.txt" -Raw
+          Write-Output $report
+          if ($result.ExitCode -ne 1 -or $report -notmatch 'NOT VERIFIED - Cycles found no compatible NVIDIA GPU') {
+            throw "Unexpected result from the CPU-only test. $report"
+          }
+      - name: Add the standalone ZIP without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload $env:TAG $env:PACKAGE --repo $env:GITHUB_REPOSITORY

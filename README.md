@@ -94,6 +94,10 @@ Select **Interior** for an eye-level image with straight verticals. Wall cabinet
 
 Start with Draft on a third- or fourth-generation Core i3. Choose 640 × 400 in **Image resolution** to reduce Photographic render time, or pick a larger size and allow more time. Render time varies with the camera, resolution, geometry, and processor. Cycles can generate a PNG while the viewport is unavailable. Use **Cancel render** to stop a render in progress.
 
+### Check CPU and NVIDIA activity
+
+[Download the standalone Windows check for 1.29.0](https://github.com/hritoslokeroy/123-Home-Paints-Software/releases/download/v1.29.0/123-Home-Visualizer-1.29.0-NVIDIA-Test.zip). Extract the ZIP and run `Check-Cycles.exe`. The test renders Oak & Olive Kitchen with CPU fallback disabled. Read `Report.txt` in the new results folder. The [test guide](tools/nvidia-check/README.txt) explains the readings and limitations.
+
 ## Build from source
 
 For the Windows x64 desktop build, use Node.js 24, Python 3.12, Git with Git LFS, Ninja, CMake and Visual Studio 2022 with the x64 C++ tools. Run the following in an x64 Developer PowerShell. The first build downloads the matching Blender library bundle and CUDA build tools.
