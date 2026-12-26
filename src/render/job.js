@@ -79,3 +79,49 @@ export function renderDataUrl(png) {
     reader.readAsDataURL(png);
   });
 }
+
+// Scene preparation uses the same room, fixtures, camera and swatches as the
+// browser renderer. Only the desktop process is permitted to start native code.
+async function prepareCycles(project, camera, settings, signal) {
+  signal.throwIfAborted();
+  const worker = new Worker(new URL('./render.worker.js', import.meta.url), { type: 'module' });
+  let cancel;
+  try {
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      worker.onmessage = ({ data }) => {
+        if (data.type === 'scene') resolve(data.bytes);
+        else reject(new Error(data.message || 'Could not prepare the Cycles scene.'));
+      };
+      worker.onerror = event => reject(new Error(event.message || 'Could not start the scene builder.'));
+      worker.onmessageerror = () => reject(new Error('Could not transfer the Cycles scene.'));
+      worker.postMessage({ type: 'prepareCycles', project, camera, settings });
+    });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    worker.terminate();
+  }
+}
+
+export async function renderOnCycles(desktop, project, camera, settings, mode, signal, onProgress) {
+  const bytes = await prepareCycles(project, camera, settings, signal);
+  signal.throwIfAborted();
+  const id = crypto.randomUUID();
+  const cancel = () => desktop.cancelCycles(id);
+  const update = (device, percent) => {
+    if (signal.aborted) return;
+    const phase = device !== mode ? 'GPU unavailable · retrying on CPU'
+      : device === 'hybrid' ? 'Cycles · CPU + GPU' : 'Cycles · CPU';
+    onProgress({ phase, fraction: percent / 100 });
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    update(mode, 0);
+    const result = await desktop.renderCycles(id, mode, bytes, update);
+    signal.throwIfAborted();
+    return { png: new Blob([result.image], { type: 'image/png' }), mode: result.mode };
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}

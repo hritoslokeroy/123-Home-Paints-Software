@@ -5,3 +5,9 @@ export const renderPresets = {
 };
 
 export const resolutions = ['640 × 400', '800 × 500', '960 × 600', '1200 × 750', '1600 × 1000', '2400 × 1500'];
+
+export const cyclesPresets = {
+  draft: { samples: 8, bounces: 3 },
+  balanced: { samples: 32, bounces: 5 },
+  final: { samples: 96, bounces: 8 },
+};

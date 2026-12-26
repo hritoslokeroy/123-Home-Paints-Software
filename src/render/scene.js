@@ -59,7 +59,7 @@ function packMeshes(group, evening) {
     vertexCount += positions.count;
     triangleCount += (geometry.index?.count ?? positions.count) / 3;
   });
-  if (triangleCount > 1_200_000) throw new Error('This project has too much geometry for the CPU renderer.');
+  if (triangleCount > 1_200_000) throw new Error('This project has too much geometry to render.');
 
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);

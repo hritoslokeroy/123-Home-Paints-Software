@@ -2,6 +2,7 @@ const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { mkdir, open, readFile, writeFile } = require('node:fs/promises');
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } = require('electron');
+const { registerCycles } = require('./cycles.cjs');
 const recovery = require('./project-recovery.cjs');
 
 const appUrl = 'visualizer://local/';
@@ -229,6 +230,9 @@ if (!app.requestSingleInstanceLock()) {
     runtime.setPermissionCheckHandler(() => false);
     registerFileDialogs();
     registerRecoveryFiles();
+    const cyclesDir = app.isPackaged ? path.join(process.resourcesPath, 'cycles')
+      : path.join(__dirname, '..', 'native', 'runtime');
+    registerCycles(ipcMain, trustedWindow, path.join(cyclesDir, process.platform === 'win32' ? 'cycles.exe' : 'cycles'));
     ipcMain.on('visualizer:project-saves-finished', (event, saved) => {
       if (event.senderFrame === event.sender.mainFrame && event.senderFrame?.url === appUrl) {
         closingWindows.get(BrowserWindow.fromWebContents(event.sender))?.(saved === true);

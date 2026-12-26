@@ -1,4 +1,5 @@
 import { buildRenderScene } from './scene.js';
+import { encodeCyclesScene } from './cycles-scene.js';
 import { createTracer } from './trace.js';
 import { encodePixels } from './image.js';
 
@@ -6,9 +7,14 @@ let trace, exposure, settings;
 
 self.onmessage = async ({ data }) => {
   try {
-    if (data.type === 'prepare') {
+    if (data.type === 'prepare' || data.type === 'prepareCycles') {
       settings = data.settings;
       const scene = await buildRenderScene(data.project, data.camera, settings.lighting);
+      if (data.type === 'prepareCycles') {
+        const bytes = encodeCyclesScene(scene, data.camera, settings);
+        self.postMessage({ type: 'scene', bytes }, [bytes.buffer]);
+        return;
+      }
       exposure = scene.lighting.exposure;
       trace = createTracer(scene, data.camera, settings);
       self.postMessage({ type: 'ready' });
@@ -25,6 +31,6 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ type: 'finished', png: await canvas.convertToBlob({ type: 'image/png' }) });
     }
   } catch (error) {
-    self.postMessage({ type: 'error', message: error.message || 'The CPU renderer could not finish.' });
+    self.postMessage({ type: 'error', message: error.message || 'The renderer could not finish.' });
   }
 };

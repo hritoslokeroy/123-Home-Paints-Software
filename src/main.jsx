@@ -33,8 +33,8 @@ import { maxClientNameLength, maxProjectFileBytes, parseProjectFile, serializePr
 import { applyProjectChanges, commitProjectChanges, loadProjectLibrary, ProjectSaveConflict, readProjectHistory } from './project-storage';
 import { fittedWindow, isWallKind, perimeterRun, perimeterWalls, resizeFromWall, roomDimensionLimits, roomStructure, roomWindows, rotateRoomWindow, sameWallGeometry } from './room-structure';
 import { prepareRenderCamera } from './render/camera';
-import { renderDataUrl, renderOnCpu } from './render/job';
-import { renderPresets, resolutions } from './render/settings';
+import { renderDataUrl, renderOnCpu, renderOnCycles } from './render/job';
+import { cyclesPresets, renderPresets, resolutions } from './render/settings';
 import { deleteProjectRenders, deleteRender, loadRenders, storeRender } from './render-storage';
 import { deleteRecoveryFiles, recoveryInterval, storeRecoveryFile } from './recovery-storage';
 import {
@@ -279,6 +279,8 @@ function App({ initialLibrary, storageFailed }) {
   const [thumbnails, setThumbnails] = useState({});
   const [renders, setRenders] = useState([]);
   const [shownRender, setShownRender] = useState(null);
+  const [device, setDevice] = useState('cpu');
+  const [devices, setDevices] = useState(null);
   const [quality, setQuality] = useState('balanced');
   const [resolution, setResolution] = useState(renderPresets.balanced.resolution);
   const [lighting, setLighting] = useState('Architectural');
@@ -340,6 +342,24 @@ function App({ initialLibrary, storageFailed }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [kitchen, availableModels, thumbnails]);
   useEffect(() => () => activeRender.current?.abort(), []);
+  useEffect(() => {
+    if (!desktop || dialog !== 'render') return;
+    let active = true;
+    setDevices(null);
+    desktop.cyclesDevices().then(info => {
+      if (active) {
+        setDevices(info);
+        if (!info.gpu) setDevice('cpu');
+      }
+    }, () => {
+      // A broken display driver can prevent probing even if CPU rendering works.
+      if (active) {
+        setDevices({ unavailable: true });
+        setDevice('cpu');
+      }
+    });
+    return () => { active = false; };
+  }, [dialog]);
   useEffect(() => {
     interiorHit.current = null;
     setInteriorPrompt(null);
@@ -1109,16 +1129,25 @@ function App({ initialLibrary, storageFailed }) {
     setRenderProgress({ phase: 'Preparing scene', fraction: 0 });
     try {
       const camera = prepareRenderCamera(project.room, width, height, angle, view, viewport.current?.getCamera());
-      const { samples, bounces } = renderPresets[quality];
-      const png = await renderOnCpu(project, camera, { width, height, samples, bounces, lighting }, controller.signal, setRenderProgress);
-      const url = await renderDataUrl(png);
+      const { samples, bounces } = (desktop ? cyclesPresets : renderPresets)[quality];
+      const settings = { width, height, samples, bounces, lighting };
+      const requested = devices?.gpu ? device : 'cpu';
+      const result = desktop
+        ? await renderOnCycles(desktop, project, camera, settings, requested, controller.signal, setRenderProgress)
+        : { png: await renderOnCpu(project, camera, settings, controller.signal, setRenderProgress) };
+      const engine = desktop ? (result.mode === 'hybrid' ? 'Cycles CPU + GPU' : 'Cycles CPU') : undefined;
+      const url = await renderDataUrl(result.png);
       if (controller.signal.aborted) return;
-      const image = { url, width, height, project: project.id, id: crypto.randomUUID(), lighting, angle, quality, created: Date.now() };
+      const image = { url, width, height, engine, project: project.id, id: crypto.randomUUID(), lighting, angle, quality, created: Date.now() };
       setRenders(entries => [image, ...entries]);
       storeRender(image).catch(() => notify('This render is available to download for this session.'));
       setShownRender(image.id);
       setDialog(null);
       setSection('Renders');
+      if (requested === 'hybrid' && result.mode === 'cpu') {
+        notify('The GPU was unavailable. Cycles finished this render on the CPU.');
+        setDevice('cpu');
+      }
     } catch (error) {
       if (!controller.signal.aborted) setRenderError(error.message || 'The render could not finish.');
     } finally {
@@ -1309,7 +1338,7 @@ function App({ initialLibrary, storageFailed }) {
         {currentRender ? <div className="render-gallery">
           <div className="render-choices">{projectRenders.map((render, index) => <button key={render.id} className={currentRender.id === render.id ? 'active' : ''} onClick={() => setShownRender(render.id)}><img src={render.url} alt="" /><span>Render {projectRenders.length - index}</span></button>)}</div>
           <div className="render-preview"><img src={currentRender.url} alt={`Rendered ${project.name}`} /><div>
-            <span>{currentRender.width} × {currentRender.height}{currentRender.quality && ` · ${renderPresets[currentRender.quality]?.label}`} · {currentRender.lighting} · {currentRender.angle}</span>
+            <span>{currentRender.width} × {currentRender.height}{currentRender.quality && ` · ${renderPresets[currentRender.quality]?.label}`} · {currentRender.lighting} · {currentRender.angle}{currentRender.engine && ` · ${currentRender.engine}`}</span>
             <span className="render-actions"><button className="button secondary" onClick={() => saveOutput('png', `${slug}-render`, currentRender.url)}><ArrowDownToLine size={16} /> {desktop ? 'Save PNG' : 'Download PNG'}</button><IconButton icon={Trash2} label="Delete render" className="delete-button" onClick={async () => {
               try { await deleteRender(currentRender.id); setRenders(entries => entries.filter(image => image.id !== currentRender.id)); }
               catch { notify('The browser could not delete this render.'); }
@@ -1378,9 +1407,18 @@ function App({ initialLibrary, storageFailed }) {
         }}>{Object.entries(renderPresets).map(([id, preset]) => <option key={id} value={id}>{preset.label}</option>)}</select></label>
         <label>Image resolution<select value={resolution} onChange={event => setResolution(event.target.value)}>{resolutions.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Lighting<select value={lighting} onChange={event => setLighting(event.target.value)}><option>Architectural</option><option>Daylight</option><option>Soft evening</option></select></label>
-        <p className="render-hint">{lighting === 'Architectural'
+        {desktop ? <>
+          <label>Cycles render device<select value={devices?.gpu ? device : 'cpu'} onChange={event => setDevice(event.target.value)}>
+            <option value="cpu">CPU</option>
+            <option value="hybrid" disabled={!devices?.gpu}>CPU + GPU</option>
+          </select></label>
+          <p className="render-hint" role="status">{!devices ? 'Checking for a compatible GPU…'
+            : devices.gpu ? `${devices.cpu} · ${devices.gpu} (${devices.backend})`
+            : devices.unavailable ? 'GPU detection failed. You can still try rendering on the CPU.'
+            : 'No compatible GPU detected. CPU + GPU requires an NVIDIA CUDA graphics card and a current driver.'}</p>
+        </> : <p className="render-hint">{lighting === 'Architectural'
           ? 'Architectural lighting adds warm ceiling fixtures. Upper cabinets light the backsplash in every 3D lighting mode.'
-          : 'Draft is quickest on older PCs. CPU rendering uses up to two workers.'}</p>
+          : 'Draft is quickest on older PCs. CPU rendering uses up to two workers.'}</p>}
         {renderError && <p role="alert" className="render-error">{renderError}</p>}
         <div className="modal-actions"><button className="button secondary" onClick={closeRenderDialog}>Cancel</button><button className="button primary" onClick={renderImage}><Camera size={17} /> Create render</button></div>
       </div>}

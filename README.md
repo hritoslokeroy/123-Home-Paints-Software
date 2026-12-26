@@ -18,7 +18,7 @@ Choose **Export PNG** to save the edited image at the original pixel dimensions.
 
 The Windows x64 installer includes the desktop runtime, editor, and model library for offline use. [Download the Windows installer](https://github.com/hritoslokeroy/123-Home-Paints-Software/releases/latest)
 
-Run the downloaded setup program and choose an installation folder. Open **123 Home Visualizer** from the Start menu or desktop shortcut. If the graphics driver cannot open the viewport, select **Restart with software 3D** from the viewport message.
+Run the downloaded setup program and choose an installation folder. No serial key is required. Open **123 Home Visualizer** from the Start menu or desktop shortcut. If the graphics driver cannot open the viewport, select **Restart with software 3D** from the viewport message.
 
 The current build is unsigned, so Windows may display an unknown publisher prompt. The app stores its project library and render gallery under `%APPDATA%\123 Home Visualizer` for the current Windows account.
 
@@ -50,7 +50,7 @@ Choose **Make a Cabinet** from the kitchen workspace to open a separate cabinet 
 
 Open **Universal Parameters** below **Kitchen & Furniture** to apply finishes, upper and lower handles, edgebanding, and BWP plywood thickness with one **Apply to project** action. The applied values become the defaults for newly placed cabinets and plywood fillers in that project. Lower handle choices are aluminium G-profile finishes. The initial fabrication values are 0.8 mm interior edgebanding, 1 mm exterior edgebanding, and 16 mm BWP plywood. Plywood thickness sets the standard board size. The cut list includes applied finish, core material, and edgebanding specifications alongside the panel dimensions.
 
-Select a cabinet and open **External finish** or **Internal finish** under **Laminates** in the inspector. Choose **Century**, **Virgo**, or **Acrylic** and search by name or product code. The same library is available in **Make a Cabinet** and **Universal Parameters**. Catalogue swatch images are bundled for use in the 3D viewport and CPU renders. The cut list records the selected finish references.
+Select a cabinet and open **External finish** or **Internal finish** under **Laminates** in the inspector. Choose **Century**, **Virgo**, or **Acrylic** and search by name or product code. The same library is available in **Make a Cabinet** and **Universal Parameters**. Catalogue swatch images are bundled for use in the 3D viewport and rendered images. The cut list records the selected finish references.
 
 Select a cabinet to see its nearest gaps along X, Y, and Z. Click a millimetre label, type a new gap, and press **Enter** to move the selected cabinet. Measurements use the cabinet body dimensions and the room's wall, floor, and ceiling positions. The **Cabinet gaps** section lists all available gaps, including elevation in the 2D floor plan.
 
@@ -73,9 +73,18 @@ Choose **Build** beside **Universal Parameters** for a top view of the counterto
 
 Cabinet doors and drawer fascias are flat panels. Base units, islands, sideboards, and lower pantry doors start with aluminium G-profile handles fitted along the top edge of each front.
 
-## CPU rendering
+## Render with Cycles
 
-The offline renderer uses up to two CPU workers for soft shadows, indirect light, and material reflections. Select **Interior** for an eye-level image with straight verticals. Wall cabinets and open shelves have automatic warm LED strips below their bottom panels in every 3D lighting mode. **Architectural** lighting also adds recessed ceiling lights and warm coves where there is clearance. **Daylight** and **Soft evening** are also available.
+Windows setup includes Cycles 5.4.0. Rendering runs locally, with no separate Blender or CUDA Toolkit installation. The 3D viewport stays interactive using the existing graphics engine. Cycles produces the PNG when you select **Render → Create render**.
+
+Choose a **Cycles render device** in the Render dialog.
+
+- **CPU** is the default. It works without a dedicated graphics card.
+- **CPU + GPU** uses the CPU and one compatible NVIDIA CUDA graphics card together. Install a current NVIDIA driver with CUDA 13 support (580 series or newer). If Cycles cannot find a compatible card, this option is disabled. If a hybrid render fails, the app retries on the CPU and identifies the device used in **Renders**.
+
+Rendered images use the project's geometry, laminate textures, material finishes, camera, and lighting. Cycles uses Open Image Denoise on supported CPUs. **Save PNG** exports the selected image. The browser edition keeps its two-worker CPU renderer.
+
+Select **Interior** for an eye-level image with straight verticals. Wall cabinets and open shelves have automatic warm LED strips below their bottom panels in every 3D lighting mode. **Architectural** lighting also adds recessed ceiling lights and warm coves where there is clearance. **Daylight** and **Soft evening** are also available.
 
 | Preset | Default size | When to use it |
 | --- | --- | --- |
@@ -83,19 +92,22 @@ The offline renderer uses up to two CPU workers for soft shadows, indirect light
 | Balanced | 960 × 600 | Render a finished image on a slower processor |
 | Photographic | 800 × 500 | Capture more bounced light, finer reflections, and softer highlights |
 
-Start with Draft on a third- or fourth-generation Core i3. Choose 640 × 400 in **Image resolution** to reduce Photographic render time, or pick a larger size and allow more time. Render time varies with the camera, resolution, geometry, and processor. The CPU renderer can generate a PNG while the viewport is unavailable. Use **Cancel render** to stop a render in progress.
+Start with Draft on a third- or fourth-generation Core i3. Choose 640 × 400 in **Image resolution** to reduce Photographic render time, or pick a larger size and allow more time. Render time varies with the camera, resolution, geometry, and processor. Cycles can generate a PNG while the viewport is unavailable. Use **Cancel render** to stop a render in progress.
 
 ## Build from source
 
-Use Node.js 22.12 or later. Building for the first time fetches the development dependencies and packaging tools.
+For the Windows x64 desktop build, use Node.js 24, Python 3.12, Git with Git LFS, Ninja, CMake and Visual Studio 2022 with the x64 C++ tools. Run the following in an x64 Developer PowerShell. The first build downloads the matching Blender library bundle and CUDA build tools.
 
 ```sh
 npm ci
-npm run desktop
+python native/build.py
 npm test
+npm run desktop
 npm run package:win
 ```
 
-`npm run desktop` builds and opens the app in Electron. `npm run package:win` builds the full Windows x64 NSIS installer in `release/`. The build runs on Windows, or on Linux x64 with Wine and a graphical display (including Xvfb). `npm run dev` starts the browser edition for UI development.
+The unmodified standalone Cycles archive in `native/` is snapshot `7c48cb71e997a022595910549ab6c5a8bb6c0e8d` from the Blender Foundation. See [the Cycles license](native/CYCLES-LICENSE.txt). The build verifies the archive, substitutes the Visualizer session host for the sample command line application in the extracted copy, and builds CPU support and CUDA PTX kernels. The packaged runtime lives in `resources/cycles` outside Electron's archive.
 
-For unattended installation, run the installer with `/S`.
+`npm run package:win` writes the full NSIS installer to `release/`. The Windows release workflow verifies a silent install, compares the installed app and CUDA kernels to their build outputs, and renders an interior in the installed desktop app. Run the installer with `/S` for unattended installation.
+
+For browser work, run `npm ci` and `npm run dev`. Native tests run when the renderer is present. Set `VISUALIZER_TEST_CYCLES` to an absolute executable path to require them explicitly.

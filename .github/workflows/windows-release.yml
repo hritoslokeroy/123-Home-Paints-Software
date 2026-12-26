@@ -63,7 +63,17 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Test the editor and Cycles
+        shell: pwsh
+        run: |
+          $env:VISUALIZER_TEST_CYCLES = (Get-Item 'native/runtime/cycles.exe').FullName
+          $log = Join-Path $env:RUNNER_TEMP 'tests.log'
+          npm test 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            $summary = (Get-Content $log | Select-Object -Last 40) -join ' | '
+            Write-Output "::error::Tests failed. $($summary.Replace('%', '%25'))"
+            exit 1
+          }
       - name: Build installer
         shell: pwsh
         run: |
@@ -89,6 +99,28 @@ jobs:
           $expected = Get-FileHash 'release/win-unpacked/resources/app.asar'
           $installed = Get-FileHash (Join-Path $installDir 'resources/app.asar')
           if ($expected.Hash -ne $installed.Hash) { throw 'The installed app differs from the packaged app.' }
+      - name: Render with installed Cycles and verify desktop controls
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP '123-home-visualizer-install'
+          $cycles = Join-Path $installDir 'resources/cycles'
+          $env:VISUALIZER_TEST_CYCLES = (Get-Item "$cycles/cycles.exe").FullName
+          foreach ($arch in '50','75') {
+            $file = "lib/kernel_compute_$arch.ptx.zst"
+            if ((Get-FileHash "$cycles/$file").Hash -ne (Get-FileHash "native/runtime/$file").Hash) {
+              throw "Installed CUDA kernel does not match the build."
+            }
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'installed.log'
+          node --test test/cycles.test.js 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -eq 0) {
+            node scripts/check-desktop.cjs "$installDir/123 Home Visualizer.exe" 2>&1 | Tee-Object -FilePath $log -Append
+          }
+          if ($LASTEXITCODE -ne 0) {
+            $summary = (Get-Content $log | Select-Object -Last 40) -join ' | '
+            Write-Output "::error::Installed render failed. $($summary.Replace('%', '%25'))"
+            exit 1
+          }
       - name: Publish GitHub release
         if: inputs.publish
         shell: pwsh
@@ -97,4 +129,4 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $installer = "release/123-Home-Visualizer-Setup-$version-x64.exe"
-          gh release create "v$version" $installer --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "123 Home Visualizer $version" --notes 'Full offline installer for Windows x64. Windows may show an unknown publisher prompt for this unsigned build.'
+          gh release create "v$version" $installer --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "123 Home Visualizer $version" --notes 'Windows x64 offline installer. No serial key or separate Blender installation required. In Render, choose CPU or CPU + GPU for Cycles. Hybrid rendering requires a compatible NVIDIA graphics card with an up-to-date driver. Cycles retries on the CPU if the GPU becomes unavailable. Windows may show an unknown publisher prompt because this build is unsigned.'

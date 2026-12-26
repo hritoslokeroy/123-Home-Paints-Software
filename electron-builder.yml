@@ -6,6 +6,9 @@ files:
   - desktop/*.cjs
   - dist/**/*
   - package.json
+extraResources:
+  - from: native/runtime
+    to: cycles
 win:
   target: nsis
   icon: desktop/icon.ico
