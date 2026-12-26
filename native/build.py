@@ -47,4 +47,5 @@ if os.name == "nt":
             destination = OUTPUT / "licenses" / path.relative_to(libs)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, destination)
-    subprocess.run([OUTPUT / "cycles.exe", "--devices"], check=True, timeout=60)
+    from windows_runtime import check_runtime
+    check_runtime(OUTPUT, libs)

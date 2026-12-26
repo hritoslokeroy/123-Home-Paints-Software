@@ -13,7 +13,7 @@ DEPS = Path(__file__).resolve().parent / "deps"
 CYCLES_REV = "7c48cb71e997a022595910549ab6c5a8bb6c0e8d"
 BLENDER = "https://projects.blender.org/blender"
 CUDA = "https://developer.download.nvidia.com/compute/cuda/redist/"
-MODULES = "aom embree fmt imath jpeg opencolorio openexr openimagedenoise openimageio openjph pthreads pugixml tbb zlib zstd"
+MODULES = "aom dpcpp embree fmt imath jpeg level_zero level-zero opencolorio openexr openimagedenoise openimageio openjph pthreads pugixml tbb zlib zstd"
 
 
 def git(folder, *args):
@@ -22,7 +22,7 @@ def git(folder, *args):
 
 def get_windows_libs():
     target = DEPS / "windows_x64"
-    if (target / ".complete").exists():
+    if (target / ".complete").exists() and (target / ".complete").read_text() == CYCLES_REV + MODULES:
         return
     with tempfile.TemporaryDirectory() as folder:
         git(folder, "init", "-q")
@@ -40,7 +40,7 @@ def get_windows_libs():
             source = Path(folder) / module
             if source.exists():
                 shutil.copytree(source, target / module, dirs_exist_ok=True)
-        (target / ".complete").write_text(rev)
+        (target / ".complete").write_text(CYCLES_REV + MODULES)
 
 
 def get_cuda():
